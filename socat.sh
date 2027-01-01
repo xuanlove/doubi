@@ -21,9 +21,11 @@ Save_iptables(){
 	iptables-save > /etc/iptables.up.rules
 }
 Set_iptables(){
-	iptables-save > /etc/iptables.up.rules
-	echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
-	chmod +x /etc/network/if-pre-up.d/iptables
+	Save_iptables
+	if [[ -d /etc/network/if-pre-up.d ]]; then
+		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
+		chmod +x /etc/network/if-pre-up.d/iptables
+	fi
 }
 check_socat(){
 	[[ ! -e ${socat_file} ]] && echo -e "${Error} 没有安装Socat，请检查 !" && exit 1
@@ -51,7 +53,7 @@ installSocat(){
 	apt-get update
 	apt-get install -y socat
 	Set_iptables
-	chmod +x /etc/rc.local
+	[[ -e /etc/rc.local ]] && chmod +x /etc/rc.local
 	# echo "nameserver 8.8.8.8" > /etc/resolv.conf
 	# echo "nameserver 8.8.4.4" >> /etc/resolv.conf
 	socat_exist=`socat -h`
@@ -196,13 +198,43 @@ startSocat(){
 	fi
 	Save_iptables
 }
+socat_unit_name(){
+	echo "socat-${Socatport}-$(echo "$1" | tr 'A-Z' 'a-z')"
+}
 runSocat(){
-	nohup socat $1-LISTEN:${Socatport},reuseaddr,fork $1:${socatip}:${Socatport1} >> ${socat_log_file} 2>&1 &
+	local proto="$1"
+	if command -v systemctl >/dev/null 2>&1 && [[ -d /etc/systemd/system ]]; then
+		local svc_name
+		svc_name=$(socat_unit_name "${proto}")
+		cat > "/etc/systemd/system/${svc_name}.service"<<-EOF
+[Unit]
+Description=Socat ${proto} forward ${Socatport} -> ${socatip}:${Socatport1}
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/socat ${proto}-LISTEN:${Socatport},reuseaddr,fork ${proto}:${socatip}:${Socatport1}
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+EOF
+		systemctl daemon-reload
+		systemctl enable --now "${svc_name}.service" >/dev/null 2>&1
+	else
+		nohup socat "${proto}-LISTEN:${Socatport},reuseaddr,fork" "${proto}:${socatip}:${Socatport1}" >> ${socat_log_file} 2>&1 &
+	fi
 }
 addLocal(){
+	local proto="$1"
+	if command -v systemctl >/dev/null 2>&1 && [[ -d /etc/systemd/system ]]; then
+		return 0
+	fi
+	[[ -e /etc/rc.local ]] || printf '#!/bin/sh -e\n' > /etc/rc.local
+	chmod +x /etc/rc.local
 	sed -i '/exit 0/d' /etc/rc.local
-	echo -e "nohup socat $1-LISTEN:${Socatport},reuseaddr,fork $1:${socatip}:${Socatport1} >> ${socat_log_file} 2>&1 &" >> /etc/rc.local
-	[[ ${release}  == "debian" ]] && echo -e "exit 0" >> /etc/rc.local
+	echo -e "nohup socat ${proto}-LISTEN:${Socatport},reuseaddr,fork ${proto}:${socatip}:${Socatport1} >> ${socat_log_file} 2>&1 &" >> /etc/rc.local
+	echo "exit 0" >> /etc/rc.local
 }
 # 查看Socat列表
 listSocat(){
@@ -250,10 +282,18 @@ delSocat(){
 			socat_del_rc3=`ps -ef | grep socat | grep -v grep | grep -v "socat.sh" | awk '{print $10}' | sed -n "${stopsocat}p"`
 			socat_del_rc4=${socat_del_rc1}" "${socat_del_rc2}" "${socat_del_rc3}
 			#echo ${socat_del_rc4}
-			sed -i "/${socat_del_rc4}/d" /etc/rc.local
+			[[ -e /etc/rc.local ]] && sed -i "/${socat_del_rc4}/d" /etc/rc.local
 			# 删除防火墙规则
 			socat_listen=`ps -ef | grep socat | grep -v grep | grep -v "socat.sh" | awk '{print $9}' | sed -n "${stopsocat}p" | sed -r 's/.*LISTEN:(.+),reuseaddr.*/\1/'`
 			socat_type=`ps -ef | grep socat | grep -v grep | grep -v "socat.sh" | awk '{print $9}' | sed -n "${stopsocat}p" | cut -c 1-4`
+			if command -v systemctl >/dev/null 2>&1; then
+				socat_svc=$(socat_unit_name "${socat_type}")
+				if [[ -e "/etc/systemd/system/${socat_svc}.service" ]]; then
+					systemctl disable --now "${socat_svc}.service" >/dev/null 2>&1
+					rm -f "/etc/systemd/system/${socat_svc}.service"
+					systemctl daemon-reload
+				fi
+			fi
 			if [[ ${socat_type} = "TCP4" ]]; then
 				iptables -D INPUT -p tcp --dport ${socat_listen} -j ACCEPT
 			else
@@ -294,8 +334,16 @@ uninstallSocat(){
 	if [[ ${unyn} == [Yy] ]]; then
 		PID=$(ps -ef | grep "socat" | grep -v grep | grep -v ".sh" |awk '{print $2}')
 		[[ ! -z "${PID}" ]] && kill -9 "${PID}"
+		if command -v systemctl >/dev/null 2>&1; then
+			for unit_file in /etc/systemd/system/socat-*.service; do
+				[[ -e "${unit_file}" ]] || continue
+				systemctl disable --now "$(basename "${unit_file}")" >/dev/null 2>&1
+				rm -f "${unit_file}"
+			done
+			systemctl daemon-reload
+		fi
+		[[ -e /etc/rc.local ]] && sed -i "/socat/d" /etc/rc.local
 		apt-get remove --purge socat -y
-		sed -i "/socat/d" /etc/rc.local
 		[[ -e ${socat_file} ]] && echo -e "${Error} Socat 卸载失败，请检查 !" && exit 1
 		echo && echo -e "${Info} Socat 已卸载 !" && echo
 	else
@@ -303,9 +351,9 @@ uninstallSocat(){
 	fi
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/socat.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/socat.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/socat.sh" && chmod +x socat.sh
+	wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/socat.sh" && chmod +x socat.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 check_sys

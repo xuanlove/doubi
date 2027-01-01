@@ -69,7 +69,10 @@ check_pid(){
 	PID=$(ps -ef| grep "./mtg "| grep -v "grep" | grep -v "init.d" |grep -v "service" |awk '{print $2}')
 }
 check_new_ver(){
-	new_ver=$(wget -qO- https://api.github.com/repos/9seconds/mtg/releases| grep "tag_name"| head -n 1| awk -F ":" '{print $2}'| sed 's/\"//g;s/,//g;s/ //g')
+	new_ver=$(wget -qO- -t1 -T3 https://api.github.com/repos/9seconds/mtg/releases/latest | grep -m1 '"tag_name"' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')
+	if [[ -z ${new_ver} ]]; then
+		new_ver=$(wget --no-check-certificate --max-redirect=0 -S -O /dev/null "https://github.com/9seconds/mtg/releases/latest" 2>&1 | awk -F'/tag/' '/^  Location:/{print $2}' | tr -d '\r' | head -n 1)
+	fi
 	[[ -z ${new_ver} ]] && echo -e "${Error} MTProxy 最新版本获取失败！" && exit 1
 	echo -e "${Info} 检测到 MTProxy 最新版本为 [ ${new_ver} ]"
 }
@@ -86,6 +89,15 @@ check_ver_comparison(){
 			rm -rf ${file}
 			Download
 			mv "/tmp/mtproxy.conf" "${mtproxy_conf}"
+			if ! grep -q '^SECRET = ' "${mtproxy_conf}"; then
+				Read_config
+				mtp_port=${port}
+				mtp_domain=${domain}
+				mtp_nat_ipv4=${nat_ipv4}
+				mtp_nat_ipv6=${nat_ipv6}
+				Generate_secret
+				Write_config
+			fi
 			Start
 		fi
 	else
@@ -94,28 +106,36 @@ check_ver_comparison(){
 }
 Download(){
 	if [[ ! -e "${file}" ]]; then
-		mkdir "${file}"
+		mkdir -p "${file}"
 	else
 		[[ -e "${mtproxy_file}" ]] && rm -rf "${mtproxy_file}"
 	fi
 	cd "${file}"
 	if [[ ${bit} == "x86_64" ]]; then
-		bit="amd64"
+		mtg_arch="amd64"
 	elif [[ ${bit} == "i386" || ${bit} == "i686" ]]; then
-		bit="386"
+		mtg_arch="386"
+	elif [[ ${bit} == "aarch64" || ${bit} == "arm64" ]]; then
+		mtg_arch="arm64"
 	else
-		bit="arm"
+		echo -e "${Error} 不支持当前架构 [${bit}] !" && rm -rf "${file}" && exit 1
 	fi
-	wget --no-check-certificate -N "https://github.com/9seconds/mtg/releases/download/${new_ver}/mtg-linux-${bit}"
-	[[ ! -e "mtg-linux-${bit}" ]] && echo -e "${Error} MTProxy 下载失败 !" && rm -rf "${file}" && exit 1
-	mv "mtg-linux-${bit}" "mtg"
-	[[ ! -e "mtg" ]] && echo -e "${Error} MTProxy 重命名失败 !" && rm -rf "${file}" && exit 1
+	mtg_ver="${new_ver#v}"
+	mtg_pkg="mtg-${mtg_ver}-linux-${mtg_arch}"
+	wget --no-check-certificate -O "${mtg_pkg}.tar.gz" "https://github.com/9seconds/mtg/releases/download/${new_ver}/${mtg_pkg}.tar.gz"
+	if [[ ! -s "${mtg_pkg}.tar.gz" ]]; then
+		echo -e "${Error} MTProxy 下载失败 !" && rm -rf "${file}" && exit 1
+	fi
+	tar -xzf "${mtg_pkg}.tar.gz"
+	[[ -e "${mtg_pkg}/mtg" ]] && mv "${mtg_pkg}/mtg" ./mtg
+	rm -rf "${mtg_pkg}.tar.gz" "${mtg_pkg}"
+	[[ ! -s "mtg" ]] && echo -e "${Error} MTProxy 下载/解压失败 !" && rm -rf "${file}" && exit 1
 	chmod +x mtg
 	echo "${new_ver}" > ${Now_ver_File}
 }
 Service(){
 	if [[ ${release} = "centos" ]]; then
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/mtproxy_go_centos" -O /etc/init.d/mtproxy-go; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/mtproxy_go_centos" -O /etc/init.d/mtproxy-go; then
 			echo -e "${Error} MTProxy服务 管理脚本下载失败 !"
 			rm -rf "${file}"
 			exit 1
@@ -124,7 +144,7 @@ Service(){
 		chkconfig --add mtproxy-go
 		chkconfig mtproxy-go on
 	else
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/mtproxy_go_debian" -O /etc/init.d/mtproxy-go; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/mtproxy_go_debian" -O /etc/init.d/mtproxy-go; then
 			echo -e "${Error} MTProxy服务 管理脚本下载失败 !"
 			rm -rf "${file}"
 			exit 1
@@ -140,21 +160,23 @@ Installation_dependency(){
 Write_config(){
 	cat > ${mtproxy_conf}<<-EOF
 PORT = ${mtp_port}
-PASSWORD = ${mtp_passwd}
-TAG = ${mtp_tag}
+SECRET = ${mtp_passwd}
+DOMAIN = ${mtp_domain}
 NAT-IPv4 = ${mtp_nat_ipv4}
 NAT-IPv6 = ${mtp_nat_ipv6}
-SECURE = ${mtp_secure}
 EOF
 }
 Read_config(){
 	[[ ! -e ${mtproxy_conf} ]] && echo -e "${Error} MTProxy 配置文件不存在 !" && exit 1
 	port=$(cat ${mtproxy_conf}|grep 'PORT = '|awk -F 'PORT = ' '{print $NF}')
-	passwd=$(cat ${mtproxy_conf}|grep 'PASSWORD = '|awk -F 'PASSWORD = ' '{print $NF}')
-	tag=$(cat ${mtproxy_conf}|grep 'TAG = '|awk -F 'TAG = ' '{print $NF}')
+	passwd=$(cat ${mtproxy_conf}|grep 'SECRET = '|awk -F 'SECRET = ' '{print $NF}')
+	[[ -z "${passwd}" ]] && passwd=$(cat ${mtproxy_conf}|grep 'PASSWORD = '|awk -F 'PASSWORD = ' '{print $NF}')
+	domain=$(cat ${mtproxy_conf}|grep 'DOMAIN = '|awk -F 'DOMAIN = ' '{print $NF}')
+	[[ -z "${domain}" ]] && domain="www.cloudflare.com"
 	nat_ipv4=$(cat ${mtproxy_conf}|grep 'NAT-IPv4 = '|awk -F 'NAT-IPv4 = ' '{print $NF}')
 	nat_ipv6=$(cat ${mtproxy_conf}|grep 'NAT-IPv6 = '|awk -F 'NAT-IPv6 = ' '{print $NF}')
-	secure=$(cat ${mtproxy_conf}|grep 'SECURE = '|awk -F 'SECURE = ' '{print $NF}')
+	tag=""
+	secure="YES"
 }
 Set_port(){
 	while true
@@ -178,31 +200,21 @@ Set_port(){
 		done
 }
 Set_passwd(){
-	while true
-		do
-		echo "请输入 MTProxy 密匙（手动输入必须为32位，[0-9][a-z][A-Z]，建议随机生成）"
-		read -e -p "(避免出错，强烈推荐随机生成，直接回车):" mtp_passwd
-		if [[ -z "${mtp_passwd}" ]]; then
-			mtp_passwd=$(date +%s%N | md5sum | head -c 32)
-		else
-			[[ ${#mtp_passwd} != 32 ]] && echo -e "${Error} 请输入正确的密匙（32位字符）。" && continue
-		fi
-		echo && echo "========================"
-		echo -e "	密码 : ${Red_background_prefix} dd${mtp_passwd} ${Font_color_suffix}"
-		echo "========================" && echo
-		break
-	done
+	echo -e "请输入用于 FakeTLS 伪装的域名（需要支持 TLS，建议使用大站域名，如 www.cloudflare.com、www.microsoft.com）"
+	read -e -p "(默认: www.cloudflare.com):" mtp_domain
+	[[ -z "${mtp_domain}" ]] && mtp_domain="www.cloudflare.com"
+	echo && echo "========================"
+	echo -e "	伪装域名 : ${Red_background_prefix} ${mtp_domain} ${Font_color_suffix}"
+	echo "========================" && echo
+}
+Generate_secret(){
+	[[ ! -x ${mtproxy_file} ]] && echo -e "${Error} MTProxy 主程序不存在，无法生成密钥 !" && exit 1
+	mtp_passwd=$("${mtproxy_file}" generate-secret "${mtp_domain}" 2>/dev/null | tr -d '\r\n')
+	[[ -z "${mtp_passwd}" ]] && echo -e "${Error} MTProxy 密钥生成失败 !" && exit 1
 }
 Set_tag(){
-	echo "请输入 MTProxy 的 TAG标签（TAG标签必须是32位，TAG标签只有在通过官方机器人 @MTProxybot 分享代理账号后才会获得，不清楚请留空回车）"
-	read -e -p "(默认：回车跳过):" mtp_tag
-	if [[ ! -z "${mtp_tag}" ]]; then
-		echo && echo "========================"
-		echo -e "	TAG : ${Red_background_prefix} ${mtp_tag} ${Font_color_suffix}"
-		echo "========================" && echo
-	else
-		echo
-	fi
+	echo "mtg v2 已移除 Adtag/TAG 功能，跳过此项。"
+	mtp_tag=""
 }
 Set_nat(){
 	echo -e "如果本机是NAT服务器（谷歌云、微软云、阿里云等，网卡绑定的IP为 10.xx.xx.xx 开头的），则需要指定公网 IPv4。"
@@ -233,27 +245,17 @@ Set_nat(){
 	fi
 }
 Set_secure(){
-	echo -e "是否启用强制安全模式？[Y/n]
-只有启用[安全混淆模式]的客户端才能链接(即密匙头部有 dd 字符)，降低服务器被墙几率，建议开启。"
-	read -e -p "(默认：Y 启用):" mtp_secure
-	[[ -z "${mtp_secure}" ]] && mtp_secure="Y"
-	if [[ "${mtp_secure}" == [Yy] ]]; then
-		mtp_secure="YES"
-	else
-		mtp_secure="NO"
-	fi
-	echo && echo "========================"
-	echo -e "	强制安全模式 : ${Red_background_prefix} ${mtp_secure} ${Font_color_suffix}"
-	echo "========================" && echo
+	echo -e "mtg v2 已内置 FakeTLS 抗探测能力，无需单独配置安全模式。"
+	mtp_secure="YES"
 }
 Set(){
 	check_installed_status
 	echo && echo -e "你要做什么？
  ${Green_font_prefix}1.${Font_color_suffix}  修改 端口配置
- ${Green_font_prefix}2.${Font_color_suffix}  修改 密码配置
- ${Green_font_prefix}3.${Font_color_suffix}  修改 TAG 配置
+ ${Green_font_prefix}2.${Font_color_suffix}  修改 伪装域名/重新生成密钥
+ ${Green_font_prefix}3.${Font_color_suffix}  修改 TAG 配置（v2 已废弃）
  ${Green_font_prefix}4.${Font_color_suffix}  修改 NAT 配置
- ${Green_font_prefix}5.${Font_color_suffix}  修改 强制安全模式 配置
+ ${Green_font_prefix}5.${Font_color_suffix}  修改 安全模式（v2 已内置）
  ${Green_font_prefix}6.${Font_color_suffix}  修改 全部配置
 ————————————————
  ${Green_font_prefix}7.${Font_color_suffix}  监控 运行状态
@@ -264,10 +266,9 @@ Set(){
 		Read_config
 		Set_port
 		mtp_passwd=${passwd}
-		mtp_tag=${tag}
+		mtp_domain=${domain}
 		mtp_nat_ipv4=${nat_ipv4}
 		mtp_nat_ipv6=${nat_ipv6}
-		mtp_secure=${secure}
 		Write_config
 		Del_iptables
 		Add_iptables
@@ -275,11 +276,10 @@ Set(){
 	elif [[ "${mtp_modify}" == "2" ]]; then
 		Read_config
 		Set_passwd
+		Generate_secret
 		mtp_port=${port}
-		mtp_tag=${tag}
 		mtp_nat_ipv4=${nat_ipv4}
 		mtp_nat_ipv6=${nat_ipv6}
-		mtp_secure=${secure}
 		Write_config
 		Restart
 	elif [[ "${mtp_modify}" == "3" ]]; then
@@ -287,9 +287,9 @@ Set(){
 		Set_tag
 		mtp_port=${port}
 		mtp_passwd=${passwd}
+		mtp_domain=${domain}
 		mtp_nat_ipv4=${nat_ipv4}
 		mtp_nat_ipv6=${nat_ipv6}
-		mtp_secure=${secure}
 		Write_config
 		Restart
 	elif [[ "${mtp_modify}" == "4" ]]; then
@@ -297,8 +297,7 @@ Set(){
 		Set_nat
 		mtp_port=${port}
 		mtp_passwd=${passwd}
-		mtp_tag=${tag}
-		mtp_secure=${secure}
+		mtp_domain=${domain}
 		Write_config
 		Restart
 	elif [[ "${mtp_modify}" == "5" ]]; then
@@ -306,7 +305,7 @@ Set(){
 		Set_secure
 		mtp_port=${port}
 		mtp_passwd=${passwd}
-		mtp_tag=${tag}
+		mtp_domain=${domain}
 		mtp_nat_ipv4=${nat_ipv4}
 		mtp_nat_ipv6=${nat_ipv6}
 		Write_config
@@ -315,6 +314,7 @@ Set(){
 		Read_config
 		Set_port
 		Set_passwd
+		Generate_secret
 		Set_tag
 		Set_nat
 		Set_secure
@@ -342,6 +342,8 @@ Install(){
 	echo -e "${Info} 开始下载/安装..."
 	check_new_ver
 	Download
+	echo -e "${Info} 开始生成 FakeTLS 密钥..."
+	Generate_secret
 	echo -e "${Info} 开始下载/安装 服务脚本(init)..."
 	Service
 	echo -e "${Info} 开始写入 配置文件..."
@@ -434,24 +436,20 @@ getipv6(){
 View(){
 	check_installed_status
 	Read_config
-	#getipv4
-	#getipv6
 	clear && echo
-	echo -e "Mtproto Proxy 用户配置："
+	echo -e "Mtproto Proxy (mtg v2) 用户配置："
 	echo -e "————————————————"
 	echo -e " 地址\t: ${Green_font_prefix}${nat_ipv4}${Font_color_suffix}"
 	[[ ! -z "${nat_ipv6}" ]] && echo -e " 地址\t: ${Green_font_prefix}${nat_ipv6}${Font_color_suffix}"
 	echo -e " 端口\t: ${Green_font_prefix}${port}${Font_color_suffix}"
-	echo -e " 密匙\t: ${Green_font_prefix}dd${passwd}${Font_color_suffix}"
-	[[ ! -z "${tag}" ]] && echo -e " TAG \t: ${Green_font_prefix}${tag}${Font_color_suffix}"
-	echo -e " 链接\t: ${Red_font_prefix}tg://proxy?server=${nat_ipv4}&port=${port}&secret=dd${passwd}${Font_color_suffix}"
-	echo -e " 链接\t: ${Red_font_prefix}https://t.me/proxy?server=${nat_ipv4}&port=${port}&secret=dd${passwd}${Font_color_suffix}"
-	[[ ! -z "${nat_ipv6}" ]] && echo -e " 链接\t: ${Red_font_prefix}tg://proxy?server=${nat_ipv6}&port=${port}&secret=dd${passwd}${Font_color_suffix}"
-	[[ ! -z "${nat_ipv6}" ]] && echo -e " 链接\t: ${Red_font_prefix}https://t.me/proxy?server=${nat_ipv6}&port=${port}&secret=dd${passwd}${Font_color_suffix}"
+	echo -e " 伪装域名\t: ${Green_font_prefix}${domain}${Font_color_suffix}"
+	echo -e " 密钥\t: ${Green_font_prefix}${passwd}${Font_color_suffix}"
+	echo -e " 链接\t: ${Red_font_prefix}tg://proxy?server=${nat_ipv4}&port=${port}&secret=${passwd}${Font_color_suffix}"
+	echo -e " 链接\t: ${Red_font_prefix}https://t.me/proxy?server=${nat_ipv4}&port=${port}&secret=${passwd}${Font_color_suffix}"
+	[[ ! -z "${nat_ipv6}" ]] && echo -e " 链接\t: ${Red_font_prefix}tg://proxy?server=${nat_ipv6}&port=${port}&secret=${passwd}${Font_color_suffix}"
+	[[ ! -z "${nat_ipv6}" ]] && echo -e " 链接\t: ${Red_font_prefix}https://t.me/proxy?server=${nat_ipv6}&port=${port}&secret=${passwd}${Font_color_suffix}"
 	echo
-	echo -e " 强制安全模式\t: ${Green_font_prefix}${secure}${Font_color_suffix}"
-	echo
-	echo -e " ${Red_font_prefix}注意\t:${Font_color_suffix} 密匙头部的 ${Green_font_prefix}dd${Font_color_suffix} 字符是代表客户端启用${Green_font_prefix}安全混淆模式${Font_color_suffix}，可以降低服务器被墙几率。\n     \t  另外，在官方机器人处分享账号获取TAG标签时记得删除，获取TAG标签后分享时可以再加上。"
+	echo -e " ${Tip} 以上密钥为 FakeTLS 密钥，请使用新版 Telegram 客户端导入链接。"
 }
 View_Log(){
 	check_installed_status
@@ -475,7 +473,7 @@ debian_View_user_connection_info(){
 			echo
 		else
 			user_IP=$(echo -e "\n${user_IP}")
-			echo -e "端口: ${Green_font_prefix}"${user_port}"${Font_color_suffix}\t 链接IP总数: ${Green_font_prefix}"${user_IP_total}"${Font_color_suffix}\t 当前链接IP: ${Green_font_prefix}${user_IP}${Font_color_suffix}\n"
+			echo -e "端口: ${Green_font_prefix}"${port}"${Font_color_suffix}\t 链接IP总数: ${Green_font_prefix}"${user_IP_total}"${Font_color_suffix}\t 当前链接IP: ${Green_font_prefix}${user_IP}${Font_color_suffix}\n"
 		fi
 	fi
 	user_IP=""
@@ -490,7 +488,7 @@ View_user_connection_info(){
 	if [[ "${mtproxy_connection_info}" == "1" ]]; then
 		View_user_connection_info_1 ""
 	elif [[ "${mtproxy_connection_info}" == "2" ]]; then
-		echo -e "${Tip} 检测IP归属地(ipip.net)，如果IP较多，可能时间会比较长..."
+		echo -e "${Tip} 检测IP归属地(ipinfo.io)，如果IP较多，可能时间会比较长..."
 		View_user_connection_info_1 "IP_address"
 	else
 		echo -e "${Error} 请输入正确的数字(1-2)" && exit 1
@@ -505,7 +503,7 @@ get_IP_address(){
 		for((integer_1 = ${user_IP_total}; integer_1 >= 1; integer_1--))
 		do
 			IP=$(echo "${user_IP}" |sed -n "$integer_1"p)
-			IP_address=$(wget -qO- -t1 -T2 http://freeapi.ipip.net/${IP}|sed 's/\"//g;s/,//g;s/\[//g;s/\]//g')
+			IP_address=$(wget -qO- -t1 -T2 "https://ipinfo.io/${IP}/json" | awk -F'"' '/"country":/{c=$4} /"region":/{r=$4} /"city":/{ci=$4} END{print c" "r" "ci}' | sed 's/  */ /g;s/^ //;s/ $//')
 			echo -e "${Green_font_prefix}${IP}${Font_color_suffix} (${IP_address})"
 			sleep 1s
 		done
@@ -658,8 +656,7 @@ crontab_monitorip(){
 	if [[ ${monitorip_yn} == "YES" ]]; then
 		mtp_port=${port}
 		mtp_passwd=${passwd}
-		mtp_tag=${tag}
-		mtp_secure=${secure}
+		mtp_domain=${domain}
 		Write_config
 		Restart
 	fi
@@ -674,8 +671,8 @@ Del_iptables(){
 }
 Save_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
-		service ip6tables save
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+		service ip6tables save >/dev/null 2>&1 || ip6tables-save > /etc/sysconfig/ip6tables 2>/dev/null || true
 	else
 		iptables-save > /etc/iptables.up.rules
 		ip6tables-save > /etc/ip6tables.up.rules
@@ -683,25 +680,27 @@ Save_iptables(){
 }
 Set_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
-		service ip6tables save
-		chkconfig --level 2345 iptables on
-		chkconfig --level 2345 ip6tables on
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+		service ip6tables save >/dev/null 2>&1 || ip6tables-save > /etc/sysconfig/ip6tables 2>/dev/null || true
+		chkconfig --level 2345 iptables on >/dev/null 2>&1 || true
+		chkconfig --level 2345 ip6tables on >/dev/null 2>&1 || true
 	else
 		iptables-save > /etc/iptables.up.rules
 		ip6tables-save > /etc/ip6tables.up.rules
-		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules\n/sbin/ip6tables-restore < /etc/ip6tables.up.rules' > /etc/network/if-pre-up.d/iptables
-		chmod +x /etc/network/if-pre-up.d/iptables
+		if [[ -d /etc/network/if-pre-up.d ]]; then
+			echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules\n/sbin/ip6tables-restore < /etc/ip6tables.up.rules' > /etc/network/if-pre-up.d/iptables
+			chmod +x /etc/network/if-pre-up.d/iptables
+		fi
 	fi
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/mtproxy_go.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/mtproxy_go.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
 	if [[ -e "/etc/init.d/mtproxy-go" ]]; then
 		rm -rf /etc/init.d/mtproxy-go
 		Service
 	fi
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/mtproxy_go.sh" && chmod +x mtproxy_go.sh
+	wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/mtproxy_go.sh" && chmod +x mtproxy_go.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 check_sys

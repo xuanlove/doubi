@@ -14,7 +14,7 @@ caddy_conf_file="/usr/local/caddy/Caddyfile"
 Info_font_prefix="\033[32m" && Error_font_prefix="\033[31m" && Info_background_prefix="\033[42;37m" && Error_background_prefix="\033[41;37m" && Font_suffix="\033[0m"
 
 check_root(){
-	[[ $EUID != 0 ]] && echo -e "${Error} 当前非ROOT账号(或没有ROOT权限)，无法继续操作，请更换ROOT账号或使用 ${Green_background_prefix}sudo su${Font_color_suffix} 命令获取临时ROOT权限（执行后可能会提示输入当前账号的密码）。" && exit 1
+	[[ $EUID != 0 ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} 当前非ROOT账号(或没有ROOT权限)，无法继续操作，请使用 sudo su 命令获取临时ROOT权限。" && exit 1
 }
 check_sys(){
 	if [[ -f /etc/redhat-release ]]; then
@@ -38,47 +38,48 @@ check_installed_status(){
 	[[ ! -e ${caddy_file} ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} Caddy 没有安装，请检查 !" && exit 1
 }
 Download_caddy(){
-	[[ ! -e ${file} ]] && mkdir "${file}"
+	[[ ! -e ${file} ]] && mkdir -p "${file}"
 	cd "${file}"
 	PID=$(ps -ef |grep "caddy" |grep -v "grep" |grep -v "init.d" |grep -v "service" |grep -v "caddy_install" |awk '{print $2}')
 	[[ ! -z ${PID} ]] && kill -9 ${PID}
-	[[ -e "caddy_linux*.tar.gz" ]] && rm -rf "caddy_linux*.tar.gz"
-	
-	if [[ ! -z ${extension} ]]; then
-		extension_all="?plugins=${extension}&license=personal"
-	else
-		extension_all="?license=personal"
+	rm -f caddy_linux.tar.gz caddy_*.tar.gz
+	case "${bit}" in
+		x86_64) caddy_arch="amd64" ;;
+		aarch64|arm64) caddy_arch="arm64" ;;
+		armv7l) caddy_arch="armv7" ;;
+		armv6l) caddy_arch="armv6" ;;
+		i386|i686)
+			echo -e "${Error_font_prefix}[错误]${Font_suffix} Caddy v2 官方不再提供 32 位 Linux 构建，请更换 64 位系统 !" && exit 1
+			;;
+		*)
+			echo -e "${Error_font_prefix}[错误]${Font_suffix} 不支持 [${bit}] !" && exit 1
+			;;
+	esac
+	caddy_ver=$(wget --no-check-certificate -qO- -t1 -T3 https://api.github.com/repos/caddyserver/caddy/releases/latest | grep -m1 '"tag_name"' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')
+	if [[ -z ${caddy_ver} ]]; then
+		caddy_ver=$(wget --no-check-certificate --max-redirect=0 -S -O /dev/null "https://github.com/caddyserver/caddy/releases/latest" 2>&1 | awk -F'/tag/' '/^  Location:/{print $2}' | tr -d '\r' | head -n 1)
 	fi
-	
-	if [[ ${bit} == "x86_64" ]]; then
-		wget --no-check-certificate -O "caddy_linux.tar.gz" "https://caddyserver.com/download/linux/amd64${extension_all}"
-	elif [[ ${bit} == "i386" || ${bit} == "i686" ]]; then
-		wget --no-check-certificate -O "caddy_linux.tar.gz" "https://caddyserver.com/download/linux/386${extension_all}"
-	elif [[ ${bit} == "armv7l" ]]; then
-		wget --no-check-certificate -O "caddy_linux.tar.gz" "https://caddyserver.com/download/linux/arm7${extension_all}"
-	else
-		echo -e "${Error_font_prefix}[错误]${Font_suffix} 不支持 [${bit}] ! 请向本站反馈[]中的名称，我会看看是否可以添加支持。" && exit 1
-	fi
-	[[ ! -e "caddy_linux.tar.gz" ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} Caddy 下载失败 !" && exit 1
-	tar zxf "caddy_linux.tar.gz"
-	rm -rf "caddy_linux.tar.gz"
-	[[ ! -e ${caddy_file} ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} Caddy 解压失败或压缩文件错误 !" && exit 1
-	rm -rf LICENSES.txt
-	rm -rf README.txt 
-	rm -rf CHANGES.txt
-	rm -rf "init/"
+	[[ -z ${caddy_ver} ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} Caddy 最新版本获取失败 !" && exit 1
+	caddy_num_ver="${caddy_ver#v}"
+	caddy_pkg="caddy_${caddy_num_ver}_linux_${caddy_arch}.tar.gz"
+	wget --no-check-certificate -O "${caddy_pkg}" "https://github.com/caddyserver/caddy/releases/download/${caddy_ver}/${caddy_pkg}"
+	[[ ! -s "${caddy_pkg}" ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} Caddy 下载失败 !" && rm -f "${caddy_pkg}" && exit 1
+	tar -xzf "${caddy_pkg}"
+	rm -f "${caddy_pkg}"
+	[[ ! -s ${caddy_file} ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} Caddy 解压失败或压缩文件错误 !" && exit 1
 	chmod +x caddy
+	echo -e "${Info_font_prefix}[信息]${Font_suffix} Caddy 版本: ${caddy_ver}（v2，配置文件语法与 v1 不兼容）"
 }
 Service_caddy(){
 	if [[ ${release} = "centos" ]]; then
-		if ! wget --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/caddy_centos -O /etc/init.d/caddy; then
+		if ! wget --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/service/caddy_centos -O /etc/init.d/caddy; then
 			echo -e "${Error_font_prefix}[错误]${Font_suffix} Caddy服务 管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/caddy
 		chkconfig --add caddy
 		chkconfig caddy on
 	else
-		if ! wget --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/caddy_debian -O /etc/init.d/caddy; then
+		if ! wget --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/service/caddy_debian -O /etc/init.d/caddy; then
 			echo -e "${Error_font_prefix}[错误]${Font_suffix} Caddy服务 管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/caddy

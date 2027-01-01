@@ -11,7 +11,7 @@ export PATH
 #=================================================
 
 sh_ver="1.1.0"
-node_ver="v8.11.3"
+node_ver="v24.11.0"
 node_file="/etc/node"
 ps_file="/etc/node/lib/node_modules/peerflix-server"
 conf_file="/etc/peerflix-server"
@@ -56,18 +56,22 @@ Download_ps(){
 	echo -e "${Info} 开始安装 node-js ..."
 	if [[ ! -e ${node_file} ]]; then
 		cd /tmp
+		node_ver=$(wget -qO- -t1 -T5 https://nodejs.org/dist/index.json | tr '}' '\n' | grep -m1 '"lts":"' | sed -E 's/.*"version":"([^"]+)".*/\1/')
+		[[ -z ${node_ver} ]] && node_ver="v24.11.0"
 		if [[ ${bit} == "x86_64" ]]; then
-			node_name="node-${node_ver}-linux-x64"
-			wget --no-check-certificate -O node.tar.xz "https://nodejs.org/dist/${node_ver}/node-${node_ver}-linux-x64.tar.xz"
+			node_arch="x64"
+		elif [[ ${bit} == "aarch64" || ${bit} == "arm64" ]]; then
+			node_arch="arm64"
 		else
-			node_name="node-${node_ver}-linux-x86"
-			wget --no-check-certificate -O node.tar.xz "https://nodejs.org/dist/${node_ver}/node-${node_ver}-linux-x86.tar.xz"
+			echo -e "${Error} Node.js 官方已不再提供 32 位 Linux (x86) 构建，仅支持 x86_64 / aarch64，请更换系统 !" && exit 1
 		fi
-		[[ ! -e "node.tar.xz" ]] && echo -e "${Error} Peerflix Server 压缩包下载失败 !" && Download_shanhou 0
+		node_name="node-${node_ver}-linux-${node_arch}"
+		wget --no-check-certificate -O node.tar.xz "https://nodejs.org/dist/${node_ver}/${node_name}.tar.xz"
+		[[ ! -s "node.tar.xz" ]] && echo -e "${Error} Peerflix Server 压缩包下载失败 !" && Download_shanhou 0
 		xz -d node.tar.xz
 		[[ ! -e "node.tar" ]] && echo -e "${Error} Peerflix Server 解压失败(可能是 压缩包损坏 或者 没有安装 XZ) !" && Download_shanhou 1
 		tar -xvf "node.tar" -C "/etc"
-		[[ ! -e "node.tar" ]] && echo -e "${Error} Peerflix Server 解压失败(可能是 压缩包损坏 或者 没有安装 Tar) !" && Download_shanhou 2
+		[[ ! -e "/etc/${node_name}" ]] && echo -e "${Error} Peerflix Server 解压失败(可能是 压缩包损坏 或者 没有安装 Tar) !" && Download_shanhou 2
 		mv "/etc/${node_name}" ${node_file}
 		[[ ! -e "${node_file}" ]] && echo -e "${Error} Peerflix Server 文件夹重命名失败!" && Download_shanhou 4
 		rm -rf "/tmp/node.tar.xz"
@@ -111,14 +115,14 @@ Download_shanhou(){
 }
 Service_ps(){
 	if [[ ${release} = "centos" ]]; then
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/pserver_centos" -O /etc/init.d/pserver; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/pserver_centos" -O /etc/init.d/pserver; then
 			echo -e "${Error} Peerflix Server服务 管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/pserver
 		chkconfig --add pserver
 		chkconfig pserver on
 	else
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/pserver_debian" -O /etc/init.d/pserver; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/pserver_debian" -O /etc/init.d/pserver; then
 			echo -e "${Error} Peerflix Server服务 管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/pserver
@@ -289,29 +293,31 @@ Del_iptables(){
 }
 Save_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
 	else
 		iptables-save > /etc/iptables.up.rules
 	fi
 }
 Set_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
-		chkconfig --level 2345 iptables on
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+		chkconfig --level 2345 iptables on >/dev/null 2>&1 || true
 	else
 		iptables-save > /etc/iptables.up.rules
-		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
-		chmod +x /etc/network/if-pre-up.d/iptables
+		if [[ -d /etc/network/if-pre-up.d ]]; then
+			echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
+			chmod +x /etc/network/if-pre-up.d/iptables
+		fi
 	fi
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/pserver.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/pserver.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
 	if [[ -e "/etc/init.d/pserver" ]]; then
 		rm -rf /etc/init.d/pserver
 		Service_ps
 	fi
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/pserver.sh" && chmod +x pserver.sh
+	wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/pserver.sh" && chmod +x pserver.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 echo && echo -e "  Peerflix Server 一键管理脚本 ${Red_font_prefix}[v${sh_ver}]${Font_color_suffix}

@@ -47,7 +47,7 @@ check_installed_status(){
 	[[ ! -e ${file} ]] && echo -e "${Error} dowsDNS 没有安装，请检查 !" && exit 1
 }
 check_pid(){
-	PID=`ps -ef| grep "python start.py"| grep -v grep| grep -v ".sh"| grep -v "init.d"| grep -v "service"| awk '{print $2}'`
+	PID=`ps -ef| grep "start.py"| grep -v grep| grep -v ".sh"| grep -v "init.d"| grep -v "service"| awk '{print $2}'`
 }
 Download_dowsdns(){
 	cd "/usr/local"
@@ -55,22 +55,22 @@ Download_dowsdns(){
 	#[[ -z "${new_ver}" ]] && echo -e "${Error} dowsDNS 最新版本号获取失败 !" && exit 1
 	[[ -e "dowsDNS.zip" ]] && rm -rf "dowsDNS.zip"
 	wget --no-check-certificate -O "dowsDNS.zip" "https://github.com/dowsnature/dowsDNS/archive/master.zip"
-	[[ ! -e "dowsDNS.zip" ]] && echo -e "${Error} dowsDNS 下载失败 !" && exit 1
-	unzip dowsDNS.zip && rm -rf dowsDNS.zip
-	[[ ! -e "dowsDNS-master" ]] && echo -e "${Error} dowsDNS 解压失败 !" && exit 1
+	[[ ! -s "dowsDNS.zip" ]] && echo -e "${Error} dowsDNS 下载失败 !" && rm -f dowsDNS.zip && exit 1
+	unzip dowsDNS.zip && rm -f dowsDNS.zip
+	[[ ! -d "dowsDNS-master" ]] && echo -e "${Error} dowsDNS 解压失败 !" && exit 1
  	mv dowsDNS-master dowsDNS
  	[[ ! -e "dowsDNS" ]] && echo -e "${Error} dowsDNS 文件夹重命名失败 !" && rm -rf dowsDNS-master && exit 1
 }
 Service_dowsdns(){
 	if [[ ${release} = "centos" ]]; then
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/dowsdns_centos" -O /etc/init.d/dowsdns; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/dowsdns_centos" -O /etc/init.d/dowsdns; then
 			echo -e "${Error} dowsDNS 服务管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/dowsdns
 		chkconfig --add dowsdns
 		chkconfig dowsdns on
 	else
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/dowsdns_debian" -O /etc/init.d/dowsdns; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/dowsdns_debian" -O /etc/init.d/dowsdns; then
 			echo -e "${Error} dowsDNS 服务管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/dowsdns
@@ -79,23 +79,24 @@ Service_dowsdns(){
 	echo -e "${Info} dowsDNS 服务管理脚本下载完成 !"
 }
 Installation_dependency(){
-	python_status=$(python --help)
 	if [[ ${release} == "centos" ]]; then
-		yum update
-		if [[ -z ${python_status} ]]; then
-			yum install -y python python-pip unzip
-		else
-			yum install -y python-pip unzip
-		fi
+		yum install -y unzip python3 python3-requests || {
+			yum install -y epel-release
+			yum install -y unzip python3 python3-requests
+		}
 	else
 		apt-get update
-		if [[ -z ${python_status} ]]; then
-			apt-get install -y python python-pip unzip
-		else
-			apt-get install -y python-pip unzip
-		fi
+		apt-get install -y unzip python3 python3-requests
 	fi
-	pip install requests
+	if ! command -v python3 >/dev/null 2>&1; then
+		echo -e "${Error} Python3 安装失败 !" && exit 1
+	fi
+	if ! python3 -c 'import requests' >/dev/null 2>&1; then
+		python3 -m pip install --break-system-packages requests 2>/dev/null || python3 -m pip install requests
+	fi
+	if ! python3 -c 'import requests' >/dev/null 2>&1; then
+		echo -e "${Error} requests 依赖安装失败 !" && exit 1
+	fi
 }
 Write_config(){
 	cat > ${dowsdns_conf}<<-EOF
@@ -475,7 +476,7 @@ Update_dowsdns(){
 	check_installed_status
 	check_sys
 	cd ${file}
-	python update.py
+	python3 update.py
 }
 Uninstall_dowsdns(){
 	check_installed_status
@@ -526,19 +527,21 @@ Del_iptables(){
 }
 Save_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
 	else
 		iptables-save > /etc/iptables.up.rules
 	fi
 }
 Set_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
-		chkconfig --level 2345 iptables on
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+		chkconfig --level 2345 iptables on >/dev/null 2>&1 || true
 	else
 		iptables-save > /etc/iptables.up.rules
-		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
-		chmod +x /etc/network/if-pre-up.d/iptables
+		if [[ -d /etc/network/if-pre-up.d ]]; then
+			echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
+			chmod +x /etc/network/if-pre-up.d/iptables
+		fi
 	fi
 }
 View_Log(){
@@ -547,13 +550,13 @@ View_Log(){
 	tail -f ${dowsdns_log}
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/dowsdns.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/dowsdns.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
 	if [[ -e "/etc/init.d/dowsdns" ]]; then
 		rm -rf /etc/init.d/dowsdns
 		Service_dowsdns
 	fi
-		wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/dowsdns.sh" && chmod +x dowsdns.sh
+		wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/dowsdns.sh" && chmod +x dowsdns.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 echo && echo -e "  dowsDNS 一键安装管理脚本 ${Red_font_prefix}[v${sh_ver}]${Font_color_suffix}

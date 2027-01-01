@@ -12,11 +12,22 @@ SSR_file="/usr/local/shadowsocksr"
 # 这里填写 mujson_mgr.py 文件的上层绝对路径
 Green_font_prefix="\033[32m" && Red_font_prefix="\033[31m" && Font_color_suffix="\033[0m" && Info="${Green_font_prefix}[信息]${Font_color_suffix}" && Error="${Red_font_prefix}[错误]${Font_color_suffix}" && Tip="${Green_font_prefix}[注意]${Font_color_suffix}"
 check_ssr(){
-	[[ ! -e ${SSR_file} ]] && echo -e "${Error} mujson_mgr.py 文件不存在或变量设定错误 !" && exit 1
+	[[ ! -e ${SSR_file}/mujson_mgr.py ]] && echo -e "${Error} mujson_mgr.py 文件不存在或变量设定错误 !" && exit 1
+	python_bin=""
+	for py in python2 python2.7 python; do
+		command -v "${py}" >/dev/null 2>&1 || continue
+		if [[ "$("${py}" -c 'import sys;print(sys.version_info[0])' 2>/dev/null)" == "2" ]]; then
+			python_bin="${py}"
+			break
+		fi
+	done
+	if [[ -z "${python_bin}" ]]; then
+		echo -e "${Error} 未找到 Python 2（mujson_mgr.py 仅支持 Python 2），请先安装 python2 !" && exit 1
+	fi
 }
 scan_port(){
 	cd "${SSR_file}"
-	port_all=$(python "mujson_mgr.py" -l)
+	port_all=$("${python_bin}" "mujson_mgr.py" -l)
 	[[ -z ${port_all} ]] && echo -e "${Error} 没有发现任何端口(用户) !" && exit 1
 	port_num=$(echo "${port_all}"|wc -l)
 	[[ ${port_num} = 0 ]] && echo -e "${Error} 没有发现任何端口(用户) !" && exit 1
@@ -26,7 +37,7 @@ clear_traffic(){
 	do
 		port=$(echo -e "${port_all}"|sed -n "${integer}p"|awk '{print $NF}')
 		[[ -z ${port} ]] && echo -e "${Error} 获取的端口(用户)为空 !" && exit 1
-		result=$(python "mujson_mgr.py" -c -p "${port}")
+		result=$("${python_bin}" "mujson_mgr.py" -c -p "${port}")
 		echo -e "${Info} 端口[${port}] 流量已清零 !"
 	done
 	echo -e "${Info} 所有端口(用户)流量已清零 !"

@@ -10,7 +10,9 @@ urlsafe_base64(){
 	echo -e "${date}"
 }
 urlsafe_base64_d(){
-	date=$(echo -n "$1"|sed 's/-/+/g;s/_/\//g'|base64 -d)
+	local b64="$1"
+	while (( ${#b64} % 4 != 0 )); do b64="${b64}="; done
+	date=$(echo -n "${b64}"|sed 's/-/+/g;s/_/\//g'|base64 -d 2>/dev/null)
 	echo -e "${date}"
 }
 set_type(){

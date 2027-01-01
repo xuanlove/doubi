@@ -81,7 +81,7 @@ check_threshold_centos(){
 	done
 }
 check_threshold_debian(){
-	[[ ${action_2} == "y" ]] && echo -e "${Tip} 检测IP归属地(ipip.net)，如果IP较多，可能时间会比较长..."
+	[[ ${action_2} == "y" ]] && echo -e "${Tip} 检测IP归属地(ipinfo.io)，如果IP较多，可能时间会比较长..."
 	for((integer = ${port_num}; integer >= 1; integer--))
 	do
 		port_check=`echo "${port}" |sed -n "$integer"p`
@@ -106,7 +106,7 @@ get_IP_address(){
 			do
 				IP=`echo "${ip_check_1}" |sed -n "$integer_1"p`
 				#echo "IP=${IP}"
-				IP_address=`wget -qO- -t1 -T2 http://freeapi.ipip.net/${IP}|sed 's/\"//g;s/,//g;s/\[//g;s/\]//g'`
+				IP_address=`wget -qO- -t1 -T2 "https://ipinfo.io/${IP}/json" | awk -F'"' '/"country":/{c=$4} /"region":/{r=$4} /"city":/{ci=$4} END{print c" "r" "ci}' | sed 's/  */ /g;s/^ //;s/ $//'`
 				#echo "IP_address=${IP_address}"
 				ip_check="${ip_check}\n${IP}(${IP_address})"
 				#echo "ip_check=${ip_check}"

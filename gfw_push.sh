@@ -116,17 +116,32 @@ Set_Name(){
 Set_Token(){
 	while true
 	do
-		echo -e "请输入推送机器人 [API密匙]
-Token，通过 @notificationme_bot 机器人获取。
-获取步骤：向机器人发送 /start 后，机器人会告诉一个API URL，例如：https://tgbot.lbyczf.com/sendMessage/abc，其中的 abc 就是API密匙。"
+		echo -e "请输入 Telegram Bot 的 [Bot Token]（格式如 123456789:ABCdef...）
+获取步骤：在 Telegram 中与 @BotFather 对话，通过 /newbot 创建机器人后获取 Token。"
 		read -e -p "(不能为空):" new_token
 		if [[ ! -z "${new_token}" ]]; then
 			echo && echo "========================"
-			echo -e "	密匙 : ${Red_background_prefix} ${new_token} ${Font_color_suffix}"
+			echo -e "	Token : ${Red_background_prefix} ${new_token} ${Font_color_suffix}"
 			echo "========================" && echo
 			break
 		else
-			echo -e "${Error} 请输入密匙。"
+			echo -e "${Error} 请输入 Bot Token。"
+		fi
+	done
+}
+Set_Chat_ID(){
+	while true
+	do
+		echo -e "请输入接收推送的 Telegram [Chat ID]（个人聊天为数字 ID，群组/频道为带负号的 ID）
+获取步骤：先给机器人发送一条消息，再访问 https://api.telegram.org/bot<你的Token>/getUpdates 查看 message.chat.id。"
+		read -e -p "(不能为空):" new_chat_id
+		if [[ ! -z "${new_chat_id}" ]]; then
+			echo && echo "========================"
+			echo -e "	Chat ID : ${Red_background_prefix} ${new_chat_id} ${Font_color_suffix}"
+			echo "========================" && echo
+			break
+		else
+			echo -e "${Error} 请输入 Chat ID。"
 		fi
 	done
 }
@@ -134,6 +149,7 @@ Write_config(){
 	cat > ${CONF}<<-EOF
 NAME = ${new_name}
 TOKEN = ${new_token}
+CHAT_ID = ${new_chat_id}
 SILL = ${SILL}
 SILL_NOW = ${sill_new}
 EOF
@@ -141,27 +157,52 @@ EOF
 Write_config_now_sill(){
 	new_name="${NAME}"
 	new_token="${TOKEN}"
+	new_chat_id="${CHAT_ID}"
 	Write_config
 }
 Read_config(){
 	[[ ! -e ${CONF} ]] && echo -e "${Error} 脚本配置文件不存在 !" && exit 1
 	NAME=$(cat ${CONF}|grep 'NAME = '|awk -F 'NAME = ' '{print $NF}')
-	#[[ -z "${NAME}" ]] && NAME="NO-NAME"
 	TOKEN=$(cat ${CONF}|grep 'TOKEN = '|awk -F 'TOKEN = ' '{print $NF}')
-	[[ -z "${TOKEN}" ]] && echo -e "${Error} 脚本配置文件中API密匙为空(Token) !" && exit 1
+	[[ -z "${TOKEN}" ]] && echo -e "${Error} 脚本配置文件中 Bot Token 为空 !" && exit 1
+	CHAT_ID=$(cat ${CONF}|grep 'CHAT_ID = '|awk -F 'CHAT_ID = ' '{print $NF}')
 	SILL=$(cat ${CONF}|grep 'SILL = '|awk -F 'SILL = ' '{print $NF}')
 	[[ -z "${SILL}" ]] && SILL="3"
 	SILL_NOW=$(cat ${CONF}|grep 'SILL_NOW = '|awk -F 'SILL_NOW = ' '{print $NF}')
 	[[ -z "${SILL_NOW}" ]] && SILL_NOW="0"
 }
+urlencode(){
+	local LC_ALL=C
+	local s="$1" out="" c i
+	for((i=0; i<${#s}; i++))
+	do
+		c="${s:i:1}"
+		case "${c}" in
+			[a-zA-Z0-9.~_-]) out+="${c}" ;;
+			*) printf -v c '%%%02X' "'${c}"; out+="${c}" ;;
+		esac
+	done
+	echo "${out}"
+}
 POST_TG(){
 	Get_IP
-	if [[ -z "${NAME}" ]]; then
-		wget -qO- --post-data="text=\`[疑似被墙警告]\`  —  \[\`${IP}\`]&parse_mode=Markdown&disable_notification=false"  "https://tgbot.lbyczf.com/sendMessage/${TOKEN}" >> ${LOG_file}
-	else
-		wget -qO- --post-data="text=\`[疑似被墙警告]\`  —  \[${NAME}] (\`${IP}\`)&parse_mode=Markdown&disable_notification=false"  "https://tgbot.lbyczf.com/sendMessage/${TOKEN}" >> ${LOG_file}
+	local text resp text_enc chat_enc
+	if [[ -z "${CHAT_ID}" ]]; then
+		echo -e "${Error} 未配置 Telegram Chat ID，无法推送，请执行 设置配置(6) 补充 !" | tee -a ${LOG_file}
+		return 1
 	fi
-	echo "" >> ${LOG_file}
+	if [[ -z "${NAME}" ]]; then
+		text="\`[疑似被墙警告]\` — [\`${IP}\`]"
+	else
+		text="\`[疑似被墙警告]\` — [${NAME}] (\`${IP}\`)"
+	fi
+	text_enc=$(urlencode "${text}")
+	chat_enc=$(urlencode "${CHAT_ID}")
+	resp=$(wget -qO- -T10 -t2 --post-data="chat_id=${chat_enc}&text=${text_enc}&parse_mode=Markdown&disable_notification=false" "https://api.telegram.org/bot${TOKEN}/sendMessage")
+	echo "[$(date '+%Y-%m-%d %H:%M:%S')] ${resp}" >> ${LOG_file}
+	if [[ "${resp}" != *'"ok":true'* ]]; then
+		echo -e "${Error} Telegram 推送失败，请检查 Bot Token / Chat ID 与网络连通性 !" | tee -a ${LOG_file}
+	fi
 }
 Get_IP(){
 	IP=$(wget -qO- -t1 -T2 ipinfo.io/ip)
@@ -212,9 +253,9 @@ Test_SILL(){
 	Detailed_output="${1}"
 	Read_config
 	echo "${SILL_NOW}|${SILL}"
-	if [[ "${SILL_NOW}" == "${SILL}" ]]; then
+	if [[ "${SILL_NOW}" -eq "${SILL}" ]]; then
 		echo -e "${Error} 短时间内检测IP状态结果为被墙的次数已达到阈值 [${SILL}]，将不会继续检测。跳过..." && exit 1
-	elif [[ "${SILL_NOW}" > "${SILL}" ]]; then
+	elif [[ "${SILL_NOW}" -gt "${SILL}" ]]; then
 		sill_new="${SILL}"
 		Write_config_now_sill
 		echo -e "${Error} 短时间内检测IP状态结果为被墙的次数已达到阈值 [${SILL}]，将不会继续检测。跳过..." && exit 1
@@ -267,8 +308,8 @@ crontab_monitor(){
 		Write_config_now_sill
 		echo "${Return_status_debug} / ${return_code_debug} / ${status_num_debug} / ${all_status_num}" >> ${LOG_file}
 		echo -e "${Error} ${DATE} 全部 URL 测试失败！该服务器可能被墙，累计次数中..."| tee -a ${LOG_file}
-		if [[ "${sill_new}" == "3" ]]; then
-			echo -e "${Error} ${DATE} 疑似被墙次数累计超过 ${Test_total} 次，开始推送..."| tee -a ${LOG_file}
+		if [[ "${sill_new}" -eq "${SILL}" ]]; then
+			echo -e "${Error} ${DATE} 疑似被墙次数累计达到阈值 ${SILL} 次，开始推送..."| tee -a ${LOG_file}
 			POST_TG
 		fi
 	else
@@ -280,6 +321,7 @@ crontab_monitor(){
 Init_config(){
 	Set_Name
 	Set_Token
+	Set_Chat_ID
 	Install_crontab
 	Add_Crontab
 	SILL="3"
@@ -327,6 +369,7 @@ restart_monitor(){
 		Read_config
 		new_name="${NAME}"
 		new_token="${TOKEN}"
+		new_chat_id="${CHAT_ID}"
 		sill_new="0"
 		Write_config
 		echo -e "${Info} 检测IP阈值已归零。"
@@ -339,6 +382,7 @@ Set_config(){
 	Read_config
 	Set_Name
 	Set_Token
+	Set_Chat_ID
 	sill_new=${SILL_NOW}
 	Write_config
 	echo -e "${Info} 修改配置完成。"
@@ -350,7 +394,8 @@ View_config(){
 ————————————————
  地址\t: ${Green_font_prefix}${IP}${Font_color_suffix}
  别名\t: ${Green_font_prefix}${NAME}${Font_color_suffix}
- 密匙\t: ${Green_font_prefix}${TOKEN}${Font_color_suffix}
+ Token\t: ${Green_font_prefix}${TOKEN}${Font_color_suffix}
+ ChatID\t: ${Green_font_prefix}${CHAT_ID}${Font_color_suffix}
  阈值\t: ${Green_font_prefix}${SILL_NOW}/${SILL}${Font_color_suffix}\n"
 }
 View_Log(){
@@ -359,9 +404,9 @@ View_Log(){
 	tail -f ${LOG_file}
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/gfw_push.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1)
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/gfw_push.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1)
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/gfw_push.sh" && chmod +x gfw_push.sh
+	wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/gfw_push.sh" && chmod +x gfw_push.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 check_sys

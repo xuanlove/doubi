@@ -323,7 +323,7 @@ Continue_if(){
 	else
 		Config_JSON="${Config_JSON}{ \"ip\": \"${ip}\", \"name\": \"${Config_Name}\", \"type\": \"${Config_Type}\", \"type_1\": \"${Config_Type_1}\", \"location\": \"${Config_Location}\", \"status\": ${Config_Status}, \"time\": \"$(date '+%Y-%m-%d %H:%M:%S')\"  },\n"
 	fi
-	continue
+	return 1
 }
 Get_Like(){
 	[[ ! -e ${config_file} ]] && echo -e "${Error} 配置文件不存在！(${config_file})" | tee -a ${log_file} && exit 0
@@ -340,7 +340,7 @@ Analysis_Config(){
 	if [[ ${Config_Disabled} == "true" ]]; then
 		echo -e "${Info} 账号已禁用，跳过检测 [${Config_info_base64}] !" | tee -a ${log_file}
 		echo "---------------------------------------------------------"
-		continue
+		return 1
 	else
 		Config_info_base64_determine=$(echo -e ${Config_info_base64}|cut -c 1-6)
 		if [[ "${Config_info_base64_determine}" == "ssr://" ]]; then
@@ -352,10 +352,10 @@ Analysis_Config(){
 				if [[ ${analysis_type} == "add" ]]; then
 					exit_GG
 				else
-					Continue_if
+					Continue_if || return 1
 				fi
 			fi
-			ssr_config
+			ssr_config || return 1
 		else
 			Config_Type="Shadowsocks"
 			Config_Type_1="SS"
@@ -365,10 +365,10 @@ Analysis_Config(){
 				if [[ ${analysis_type} == "add" ]]; then
 					exit_GG
 				else
-					Continue_if
+					Continue_if || return 1
 				fi
 			fi
-			ss_config
+			ss_config || return 1
 		fi
 	fi
 }
@@ -382,7 +382,7 @@ ss_config(){
 		if [[ ${analysis_type} == "add" ]]; then
 			exit_GG
 		else
-			Continue_if
+			Continue_if || return 1
 		fi
 	fi
 	method=$(echo -e "${zuo}"|awk -F ":" '{print $1}')
@@ -395,7 +395,7 @@ ss_config(){
 		if [[ ${analysis_type} == "add" ]]; then
 			exit_GG
 		else
-			Continue_if
+			Continue_if || return 1
 		fi
 	fi
 }
@@ -416,7 +416,7 @@ ssr_config(){
 		if [[ ${analysis_type} == "add" ]]; then
 			exit_GG
 		else
-			Continue_if
+			Continue_if || return 1
 		fi
 	fi
 	passwd=$(echo -e "${passwd_base64}"|base64 -d)
@@ -426,12 +426,28 @@ ssr_config(){
 		if [[ ${analysis_type} == "add" ]]; then
 			exit_GG
 		else
-			Continue_if
+			Continue_if || return 1
 		fi
 	fi
 }
 Start_Client(){
-	nohup python "${SSR_folder}/local.py" -b "127.0.0.1" -l "${local_port}" -s "${ip}" -p "${port}" -k "${passwd}" -m "${method}" -O "${protocol}" -o "${obfs}" > /dev/null 2>&1 &
+	python_bin=""
+	for py in python2 python2.7 python; do
+		command -v "${py}" >/dev/null 2>&1 || continue
+		if [[ "$("${py}" -c 'import sys;print(sys.version_info[0])' 2>/dev/null)" == "2" ]]; then
+			python_bin="${py}"
+			break
+		fi
+	done
+	if [[ -z "${python_bin}" ]]; then
+		echo -e "${Error} 未找到 Python 2（ShadowsocksR local.py 仅支持 Python 2），请先安装 python2 !" | tee -a ${log_file}
+		if [[ ${analysis_type} == "add" ]]; then
+			exit_GG
+		else
+			Continue_if || return 1
+		fi
+	fi
+	nohup "${python_bin}" "${SSR_folder}/local.py" -b "127.0.0.1" -l "${local_port}" -s "${ip}" -p "${port}" -k "${passwd}" -m "${method}" -O "${protocol}" -o "${obfs}" > /dev/null 2>&1 &
 	sleep 2s
 	PID=$(ps -ef |grep -v grep | grep "local.py" | grep "${local_port}" |awk '{print $2}')
 	if [[ -z ${PID} ]]; then
@@ -439,7 +455,7 @@ Start_Client(){
 		if [[ ${analysis_type} == "add" ]]; then
 			exit_GG
 		else
-			Continue_if
+			Continue_if || return 1
 		fi
 	fi
 }
@@ -467,7 +483,7 @@ Socks5_test(){
 		if [[ ${analysis_type} == "add" ]]; then
 			exit_GG
 		else
-			Continue_if
+			Continue_if || return 1
 		fi
 	fi
 	echo "---------------------------------------------------------"
@@ -492,8 +508,8 @@ Test(){
 	local_port=$(rand)
 	for((integer = 1; integer <= "${Like_num}"; integer++))
 	do
-		Analysis_Config "${integer}"
-		Start_Client
+		Analysis_Config "${integer}" || continue
+		Start_Client || continue
 		Socks5_test
 	done
 	exit_GG
@@ -504,8 +520,10 @@ Test_add(){
 	cd ${SSR_folder}
 	local_port=$(rand)
 	set_config_user
-	[[ $? == 2 ]] && Analysis_Config "1"
-	Start_Client
+	if [[ $? == 2 ]]; then
+		Analysis_Config "1" || exit_GG
+	fi
+	Start_Client || exit_GG
 	Socks5_test
 	exit_GG
 }
@@ -521,8 +539,9 @@ Test_one(){
 	echo $((${Test_one_num}+0)) &>/dev/null
 	if [[ $? -eq 0 ]]; then
 		if [[ ${Test_one_num} -ge 1 ]] && [[ ${Test_one_num} -le ${Like_num} ]]; then
-			analysis_type="add" && Analysis_Config "${Test_one_num}"
-			Start_Client
+			analysis_type="add"
+			Analysis_Config "${Test_one_num}" || exit_GG
+			Start_Client || exit_GG
 			Socks5_test
 			break
 		else
@@ -705,6 +724,14 @@ Installation_dependency(){
 	fi
 	[[ -z $(unzip --help) ]] && echo -e "${Error} 依赖 unzip 安装失败..." && exit 0
 	[[ -z $(curl --help) ]] && echo -e "${Error} 依赖 curl 安装失败..." && exit 0
+	python2_ok="NO"
+	for py in python2 python2.7 python; do
+		if command -v "${py}" >/dev/null 2>&1 && [[ "$("${py}" -c 'import sys;print(sys.version_info[0])' 2>/dev/null)" == "2" ]]; then
+			python2_ok="YES"
+			break
+		fi
+	done
+	[[ ${python2_ok} == "NO" ]] && echo -e "${Tip} 未检测到 Python 2，ShadowsocksR 的 local.py 需要 Python 2，否则无法检测账号可用性。"
 	cp -f /usr/share/zoneinfo/Asia/Shanghai /etc/localtime
 }
 Install_caddy(){
@@ -715,29 +742,30 @@ Install_caddy(){
 		Set_server
 		Set_server_port
 		if [[ ! -e "/usr/local/caddy/caddy" ]]; then
-			wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/caddy_install.sh
+			wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/caddy_install.sh
 			chmod +x caddy_install.sh
 			bash caddy_install.sh install
 			[[ ! -e "/usr/local/caddy/caddy" ]] && echo -e "${Error} Caddy安装失败，请手动部署，Web网页文件位置：${Web_file}" && exit 0
 		else
 			echo -e "${Info} 发现Caddy已安装，开始配置..."
 		fi
+		caddy_addr="${server_s:+${server_s}:}${server_port_s}"
 		if [[ ! -s "/usr/local/caddy/Caddyfile" ]]; then
 			cat > "/usr/local/caddy/Caddyfile"<<-EOF
-http://${server_s}:${server_port_s} {
- root ${Web_file}
- timeouts none
- gzip
+http://${caddy_addr} {
+	root * ${Web_file}
+	encode gzip
+	file_server
 }
 EOF
 			/etc/init.d/caddy restart
 		else
 			echo -e "${Info} 发现 Caddy 配置文件非空，开始追加 ServerStatus 网站配置内容到文件最后..."
 			cat >> "/usr/local/caddy/Caddyfile"<<-EOF
-http://${server_s}:${server_port_s} {
- root ${Web_file}
- timeouts none
- gzip
+http://${caddy_addr} {
+	root * ${Web_file}
+	encode gzip
+	file_server
 }
 EOF
 			/etc/init.d/caddy restart
@@ -809,9 +837,9 @@ Del_Crontab(){
 	fi
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ssrstatus.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/ssrstatus.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ssrstatus.sh" && chmod +x ssrstatus.sh
+	wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/ssrstatus.sh" && chmod +x ssrstatus.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 menu(){

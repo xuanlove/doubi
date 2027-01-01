@@ -127,14 +127,14 @@ Download_Server_Status_client(){
 }
 Service_Server_Status_server(){
 	if [[ ${release} = "centos" ]]; then
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/server_status_server_centos" -O /etc/init.d/status-server; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/server_status_server_centos" -O /etc/init.d/status-server; then
 			echo -e "${Error} ServerStatus 服务端服务管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/status-server
 		chkconfig --add status-server
 		chkconfig status-server on
 	else
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/server_status_server_debian" -O /etc/init.d/status-server; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/server_status_server_debian" -O /etc/init.d/status-server; then
 			echo -e "${Error} ServerStatus 服务端服务管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/status-server
@@ -144,14 +144,14 @@ Service_Server_Status_server(){
 }
 Service_Server_Status_client(){
 	if [[ ${release} = "centos" ]]; then
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/server_status_client_centos" -O /etc/init.d/status-client; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/server_status_client_centos" -O /etc/init.d/status-client; then
 			echo -e "${Error} ServerStatus 客户端服务管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/status-client
 		chkconfig --add status-client
 		chkconfig status-client on
 	else
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/server_status_client_debian" -O /etc/init.d/status-client; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/server_status_client_debian" -O /etc/init.d/status-client; then
 			echo -e "${Error} ServerStatus 客户端服务管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/status-client
@@ -162,39 +162,36 @@ Service_Server_Status_client(){
 Installation_dependency(){
 	mode=$1
 	[[ -z ${mode} ]] && mode="server"
-	if [[ ${mode} == "server" ]]; then
-		python_status=$(python --help)
-		if [[ ${release} == "centos" ]]; then
-			yum update
-			if [[ -z ${python_status} ]]; then
-				yum install -y python unzip vim make
-				yum groupinstall "Development Tools" -y
-			else
-				yum install -y unzip vim make
-				yum groupinstall "Development Tools" -y
-			fi
+	if [[ ${release} == "centos" ]]; then
+		yum update
+		if [[ ${mode} == "server" ]]; then
+			yum install -y unzip vim make net-tools
+			yum groupinstall "Development Tools" -y
 		else
-			apt-get update
-			if [[ -z ${python_status} ]]; then
-				apt-get install -y python unzip vim build-essential make
-			else
-				apt-get install -y unzip vim build-essential make
-			fi
+			yum install -y unzip vim net-tools
+			yum install -y python3 || yum install -y python36
 		fi
 	else
-		python_status=$(python --help)
-		if [[ ${release} == "centos" ]]; then
-			if [[ -z ${python_status} ]]; then
-				yum update
-				yum install -y python
-			fi
+		apt-get update
+		if [[ ${mode} == "server" ]]; then
+			apt-get install -y unzip vim build-essential make net-tools
 		else
-			if [[ -z ${python_status} ]]; then
-				apt-get update
-				apt-get install -y python
-			fi
+			apt-get install -y unzip vim net-tools python3
 		fi
 	fi
+}
+Patch_client_py3(){
+	local f="${client_file}/status-client.py"
+	[[ -e "${f}" ]] || return 0
+	# 已适配过则跳过，保持幂等
+	if grep -q "s\.recv(1024).decode" "${f}" 2>/dev/null; then
+		return 0
+	fi
+	sed -i "s/platform\.linux_distribution()/(\"Linux\", \"\", \"\")/g" "${f}"
+	sed -i 's/stat_file = file("\/proc\/stat", "r")/stat_file = open("\/proc\/stat", "r")/g' "${f}"
+	sed -i "s/match\.groups(\['key', 'value'\])/match.group('key'), match.group('value')/g" "${f}"
+	sed -i "s/s\.recv(1024)/s.recv(1024).decode('utf-8', 'ignore')/g" "${f}"
+	sed -i "s/^\(\s*\)s\.send(\(.*\))$/\1s.send((\2).encode('utf-8'))/" "${f}"
 }
 Write_server_config(){
 	cat > ${server_conf}<<-EOF
@@ -618,6 +615,7 @@ Set_ServerStatus_client(){
 	Restart_ServerStatus_client
 }
 Modify_config_client(){
+	Patch_client_py3
 	sed -i 's/SERVER = "'"${client_server}"'"/SERVER = "'"${server_s}"'"/g' "${client_file}/status-client.py"
 	sed -i "s/PORT = ${client_port}/PORT = ${server_port_s}/g" "${client_file}/status-client.py"
 	sed -i 's/USER = "'"${client_user}"'"/USER = "'"${username_s}"'"/g' "${client_file}/status-client.py"
@@ -646,30 +644,31 @@ Install_caddy(){
 		Set_server "server"
 		Set_server_http_port
 		if [[ ! -e "/usr/local/caddy/caddy" ]]; then
-			wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/caddy_install.sh
+			wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/caddy_install.sh
 			chmod +x caddy_install.sh
 			bash caddy_install.sh install
 			rm -rf caddy_install.sh
-			[[ ! -e "/usr/local/caddy/caddy" ]] && echo -e "${Error} Caddy安装失败，请手动部署，Web网页文件位置：${Web_file}" && exit 1
+			[[ ! -e "/usr/local/caddy/caddy" ]] && echo -e "${Error} Caddy安装失败，请手动部署，Web网页文件位置：${web_file}" && exit 1
 		else
 			echo -e "${Info} 发现Caddy已安装，开始配置..."
 		fi
+		caddy_addr="${server_s:+${server_s}:}${server_http_port_s}"
 		if [[ ! -s "/usr/local/caddy/Caddyfile" ]]; then
 			cat > "/usr/local/caddy/Caddyfile"<<-EOF
-http://${server_s}:${server_http_port_s} {
- root ${web_file}
- timeouts none
- gzip
+http://${caddy_addr} {
+	root * ${web_file}
+	encode gzip
+	file_server
 }
 EOF
 			/etc/init.d/caddy restart
 		else
 			echo -e "${Info} 发现 Caddy 配置文件非空，开始追加 ServerStatus 网站配置内容到文件最后..."
 			cat >> "/usr/local/caddy/Caddyfile"<<-EOF
-http://${server_s}:${server_http_port_s} {
- root ${web_file}
- timeouts none
- gzip
+http://${caddy_addr} {
+	root * ${web_file}
+	encode gzip
+	file_server
 }
 EOF
 			/etc/init.d/caddy restart
@@ -708,8 +707,8 @@ Install_ServerStatus_client(){
 	if [[ ${release} == "centos" ]]; then
 		cat /etc/redhat-release |grep 7\..*|grep -i centos>/dev/null
 		if [[ $? != 0 ]]; then
-			echo -e "${Info} 检测到你的系统为 CentOS6，该系统自带的 Python2.6 版本过低，会导致无法运行客户端，如果你有能力升级为 Python2.7，那么请继续(否则建议更换系统)：[y/N]"
-			read -e -p "(默认: N 继续安装):" sys_centos6
+			echo -e "${Info} 检测到你的系统不是 CentOS7，可能缺少可用的 Python3，客户端需要 Python3 才能运行；如系统无法安装 python3 建议更换系统：[y/N]"
+			read -e -p "(默认: N 取消安装):" sys_centos6
 			[[ -z "$sys_centos6" ]] && sys_centos6="n"
 			if [[ "${sys_centos6}" == [Nn] ]]; then
 				echo -e "\n${Info} 已取消...\n"
@@ -810,7 +809,7 @@ Uninstall_ServerStatus_server(){
 		rm -rf "/etc/init.d/status-server"
 		if [[ -e "/etc/init.d/caddy" ]]; then
 			/etc/init.d/caddy stop
-			wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/caddy_install.sh
+			wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/caddy_install.sh
 			chmod +x caddy_install.sh
 			bash caddy_install.sh uninstall
 			rm -rf caddy_install.sh
@@ -890,9 +889,9 @@ View_client_Log(){
 	tail -f ${client_log_file}
 }
 View_server_Log(){
-	[[ ! -e ${erver_log_file} ]] && echo -e "${Error} 没有找到日志文件 !" && exit 1
-	echo && echo -e "${Tip} 按 ${Red_font_prefix}Ctrl+C${Font_color_suffix} 终止查看日志" && echo -e "如果需要查看完整日志内容，请用 ${Red_font_prefix}cat ${erver_log_file}${Font_color_suffix} 命令。" && echo
-	tail -f ${erver_log_file}
+	[[ ! -e ${server_log_file} ]] && echo -e "${Error} 没有找到日志文件 !" && exit 1
+	echo && echo -e "${Tip} 按 ${Red_font_prefix}Ctrl+C${Font_color_suffix} 终止查看日志" && echo -e "如果需要查看完整日志内容，请用 ${Red_font_prefix}cat ${server_log_file}${Font_color_suffix} 命令。" && echo
+	tail -f ${server_log_file}
 }
 Add_iptables_OUT(){
 	iptables_ADD_OUT_port=$1
@@ -916,23 +915,25 @@ Del_iptables(){
 }
 Save_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
 	else
 		iptables-save > /etc/iptables.up.rules
 	fi
 }
 Set_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
-		chkconfig --level 2345 iptables on
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+		chkconfig --level 2345 iptables on >/dev/null 2>&1 || true
 	else
 		iptables-save > /etc/iptables.up.rules
-		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
-		chmod +x /etc/network/if-pre-up.d/iptables
+		if [[ -d /etc/network/if-pre-up.d ]]; then
+			echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
+			chmod +x /etc/network/if-pre-up.d/iptables
+		fi
 	fi
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/status.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/status.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
 	if [[ -e "/etc/init.d/status-client" ]]; then
 		rm -rf /etc/init.d/status-client
@@ -942,7 +943,7 @@ Update_Shell(){
 		rm -rf /etc/init.d/status-server
 		Service_Server_Status_server
 	fi
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/status.sh" && chmod +x status.sh
+	wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/status.sh" && chmod +x status.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 menu_client(){

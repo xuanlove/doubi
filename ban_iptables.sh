@@ -92,20 +92,30 @@ View_ALL(){
 Save_iptables_v4_v6(){
 	if [[ ${release} == "centos" ]]; then
 		if [[ ! -z "$v6iptables" ]]; then
-			service ip6tables save
-			chkconfig --level 2345 ip6tables on
+			if ! service ip6tables save >/dev/null 2>&1; then
+				ip6tables-save > /etc/ip6tables.up.rules
+				[[ -d /etc/sysconfig ]] && ip6tables-save > /etc/sysconfig/ip6tables
+			fi
+			chkconfig --level 2345 ip6tables on >/dev/null 2>&1 || true
 		fi
-		service iptables save
-		chkconfig --level 2345 iptables on
+		if ! service iptables save >/dev/null 2>&1; then
+			iptables-save > /etc/iptables.up.rules
+			[[ -d /etc/sysconfig ]] && iptables-save > /etc/sysconfig/iptables
+		fi
+		chkconfig --level 2345 iptables on >/dev/null 2>&1 || true
 	else
+		iptables-save > /etc/iptables.up.rules
 		if [[ ! -z "$v6iptables" ]]; then
 			ip6tables-save > /etc/ip6tables.up.rules
-			echo -e "#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules\n/sbin/ip6tables-restore < /etc/ip6tables.up.rules" > /etc/network/if-pre-up.d/iptables
-		else
-			echo -e "#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules" > /etc/network/if-pre-up.d/iptables
 		fi
-		iptables-save > /etc/iptables.up.rules
-		chmod +x /etc/network/if-pre-up.d/iptables
+		if [[ -d /etc/network/if-pre-up.d ]]; then
+			if [[ ! -z "$v6iptables" ]]; then
+				echo -e "#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules\n/sbin/ip6tables-restore < /etc/ip6tables.up.rules" > /etc/network/if-pre-up.d/iptables
+			else
+				echo -e "#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules" > /etc/network/if-pre-up.d/iptables
+			fi
+			chmod +x /etc/network/if-pre-up.d/iptables
+		fi
 	fi
 }
 Set_key_word() { $1 -t mangle -$3 OUTPUT -m string --string "$2" --algo bm --to 65535 -j DROP; }
@@ -427,9 +437,9 @@ Debian / Ubuntu 系统：apt-get install iptables -y"
 	fi
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ban_iptables.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1)
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/ban_iptables.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1)
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ban_iptables.sh" && chmod +x ban_iptables.sh
+	wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/ban_iptables.sh" && chmod +x ban_iptables.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 check_sys

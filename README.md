@@ -3,6 +3,16 @@
 ![GitHub](https://img.shields.io/github/license/mashape/apistatus.svg)
 [![GitHub stars](https://img.shields.io/github/stars/ToyoDAdoubi/doubi.svg?style=popout&label=Stars)](https://github.com/ToyoDAdoubi/doubi/stargazers)
 [![GitHub forks](https://img.shields.io/github/forks/ToyoDAdoubi/doubi.svg?style=popout&label=Fork)](https://github.com/ToyoDAdoubi/doubi/fork)
+## 维护与修复说明（本 fork）
+
+本仓库对原脚本做了兼容性与可用性修复，主要包括：
+
+- 下载源修复：Brook（新版 CLI + 新资产名）、Cloud Torrent、tinyPortMapper、Pipes、libsodium、Aria2（改用系统软件源）、ocserv（改用系统软件包）、Caddy（迁移到 v2）、MTProxy-Go（适配 mtg v2 的 `simple-run`/FakeTLS 密钥）。
+- 接口替换：失效的 `freeapi.ipip.net` 替换为 ipinfo.io，`doub.pw` 二维码替换为 api.qrserver.com；`gfw_push.sh` 推送迁移到 Telegram Bot API（Bot Token + Chat ID）。
+- 兼容性修复：ServerStatus 客户端与 dowsDNS 适配 Python 3；SSR 系列仍仅支持 Python 2，脚本会检测并给出明确提示；修复 bash 5 下函数内 `continue`、字符串数值比较、变量赋值等 bug。
+- 停止维护脚本：`adbyby.sh`、`daze.sh`、`gogo.sh`、`lightsocks.sh` 上游仓库/下载已失效，脚本保留旧版管理能力并在安装时给出明确提示；`ssr_old.sh` 作为兼容入口自动调用 `ssr.sh`。
+- 自更新与服务脚本下载地址已指向本 fork（`xuanlove/doubi`），修改后请先提交并推送到 GitHub，以保证脚本安装的服务文件为修复后的版本。
+
 ## 脚本索引
 
 * [***代理相关***](#代理相关)
@@ -61,7 +71,7 @@
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ss-go.sh && chmod +x ss-go.sh && bash ss-go.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/ss-go.sh && chmod +x ss-go.sh && bash ss-go.sh
 ```
 
 ---
@@ -86,7 +96,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ssr.sh && chmod +x ssr.sh && bash ssr.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/ssr.sh && chmod +x ssr.sh && bash ssr.sh
 ```
 
 ---
@@ -112,7 +122,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ssrmu.sh && chmod +x ssrmu.sh && bash ssrmu.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/ssrmu.sh && chmod +x ssrmu.sh && bash ssrmu.sh
 ```
 
 ---
@@ -124,7 +134,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/brook.sh && chmod +x brook.sh && bash brook.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/brook.sh && chmod +x brook.sh && bash brook.sh
 ```
 
 ---
@@ -136,7 +146,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/goflyway.sh && chmod +x goflyway.sh && bash goflyway.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/goflyway.sh && chmod +x goflyway.sh && bash goflyway.sh
 ```
 
 ---
@@ -148,7 +158,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/lightsocks.sh && chmod +x lightsocks.sh && bash lightsocks.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/lightsocks.sh && chmod +x lightsocks.sh && bash lightsocks.sh
 ```
 
 ---
@@ -160,7 +170,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/daze.sh && chmod +x daze.sh && bash daze.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/daze.sh && chmod +x daze.sh && bash daze.sh
 ```
 
 ---
@@ -172,7 +182,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/mtproxy.sh && chmod +x mtproxy.sh && bash mtproxy.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/mtproxy.sh && chmod +x mtproxy.sh && bash mtproxy.sh
 ```
 
 ---
@@ -184,7 +194,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/mtproxy_go.sh && chmod +x mtproxy_go.sh && bash mtproxy_go.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/mtproxy_go.sh && chmod +x mtproxy_go.sh && bash mtproxy_go.sh
 ```
 
 ---
@@ -199,7 +209,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/iptables-pf.sh && chmod +x iptables-pf.sh && bash iptables-pf.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/iptables-pf.sh && chmod +x iptables-pf.sh && bash iptables-pf.sh
 ```
 
 ---
@@ -211,7 +221,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/brook-pf.sh && chmod +x brook-pf.sh && bash brook-pf.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/brook-pf.sh && chmod +x brook-pf.sh && bash brook-pf.sh
 ```
 
 ---
@@ -223,7 +233,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/haproxy.sh && chmod +x haproxy.sh && bash haproxy.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/haproxy.sh && chmod +x haproxy.sh && bash haproxy.sh
 ```
 
 ---
@@ -235,7 +245,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/socat.sh && chmod +x socat.sh && bash socat.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/socat.sh && chmod +x socat.sh && bash socat.sh
 ```
 
 ---
@@ -247,7 +257,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/tinymapper.sh && chmod +x tinymapper.sh && bash tinymapper.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/tinymapper.sh && chmod +x tinymapper.sh && bash tinymapper.sh
 ```
 
 ---
@@ -262,7 +272,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/aria2.sh && chmod +x aria2.sh && bash aria2.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/aria2.sh && chmod +x aria2.sh && bash aria2.sh
 ```
 
 ---
@@ -275,7 +285,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/cloudt.sh && chmod +x cloudt.sh && bash cloudt.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/cloudt.sh && chmod +x cloudt.sh && bash cloudt.sh
 ```
 
 ---
@@ -288,7 +298,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/pserver.sh && chmod +x pserver.sh && bash pserver.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/pserver.sh && chmod +x pserver.sh && bash pserver.sh
 ```
 
 ---
@@ -303,7 +313,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/bbr.sh && chmod +x bbr.sh && bash bbr.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/bbr.sh && chmod +x bbr.sh && bash bbr.sh
 ```
 
 ---
@@ -315,7 +325,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/status.sh && chmod +x status.sh && bash status.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/status.sh && chmod +x status.sh && bash status.sh
 ```
 
 ---
@@ -327,7 +337,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ban_iptables.sh && chmod +x ban_iptables.sh && bash ban_iptables.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/ban_iptables.sh && chmod +x ban_iptables.sh && bash ban_iptables.sh
 ```
 
 ---
@@ -339,7 +349,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ssh_port.sh && chmod +x ssh_port.sh && bash ssh_port.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/ssh_port.sh && chmod +x ssh_port.sh && bash ssh_port.sh
 ```
 
 ---
@@ -354,7 +364,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ocserv.sh && chmod +x ocserv.sh && bash ocserv.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/ocserv.sh && chmod +x ocserv.sh && bash ocserv.sh
 ```
 
 ---
@@ -369,7 +379,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/dowsdns.sh && chmod +x dowsdns.sh && bash dowsdns.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/dowsdns.sh && chmod +x dowsdns.sh && bash dowsdns.sh
 ```
 
 ---
@@ -384,14 +394,14 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/caddy_install.sh && chmod +x caddy_install.sh && bash caddy_install.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/caddy_install.sh && chmod +x caddy_install.sh && bash caddy_install.sh
  # 安装插件：
  bash caddy_install.sh xxx,xxx
   # 例如同时安装 http.filemanager 和 http.webdav插件：
   bash caddy_install.sh http.filemanager,http.webdav
   # 插件和Caddy是集成在一起的(单个二进制文件)，多个插件必须同时安装。
 # 卸载命令：
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/caddy_install.sh && chmod +x caddy_install.sh && caddy_install.sh uninstall
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/caddy_install.sh && chmod +x caddy_install.sh && caddy_install.sh uninstall
 ```
 
 ---
@@ -403,7 +413,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/pythonhttp.sh && chmod +x pythonhttp.sh && bash pythonhttp.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/pythonhttp.sh && chmod +x pythonhttp.sh && bash pythonhttp.sh
 ```
 
 ---
@@ -418,7 +428,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/adbyby.sh && chmod +x adbyby.sh && bash adbyby.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/adbyby.sh && chmod +x adbyby.sh && bash adbyby.sh
 ```
 
 ## gfw_push.sh
@@ -429,7 +439,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/gfw_push.sh && chmod +x gfw_push.sh && bash gfw_push.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/gfw_push.sh && chmod +x gfw_push.sh && bash gfw_push.sh
 ```
 
 ---
@@ -441,7 +451,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/libsodium.sh && chmod +x libsodium.sh && bash libsodium.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/libsodium.sh && chmod +x libsodium.sh && bash libsodium.sh
 ```
 
 ---
@@ -453,7 +463,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ssr_check.sh && chmod +x ssr_check.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/ssr_check.sh && chmod +x ssr_check.sh
 ```
 
 ---
@@ -465,7 +475,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ssrstatus.sh && chmod +x ssrstatus.sh && bash ssrstatus
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/ssrstatus.sh && chmod +x ssrstatus.sh && bash ssrstatus
 ```
 
 ---
@@ -477,7 +487,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/dou
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ssr_ip_check.sh && chmod +x ssr_ip_check.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/ssr_ip_check.sh && chmod +x ssr_ip_check.sh
 ```
 
 ---
@@ -501,7 +511,7 @@ wget -N --no-check-certificate https://raw.githubusercontent.com/pipesocks/insta
 
 #### 下载安装:
 ``` bash
-wget -N --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/gogo.sh && chmod +x gogo.sh && bash gogo.sh
+wget -N --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/gogo.sh && chmod +x gogo.sh && bash gogo.sh
 ```
 
 ---

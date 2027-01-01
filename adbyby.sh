@@ -45,29 +45,20 @@ check_pid(){
 	PID=`ps -ef| grep "adbyby"| grep -v grep| grep -v "adbyby.sh"| grep -v "init.d"| grep -v "service"| awk '{print $2}'`
 }
 Download_adbyby(){
-	cd ${file}
-	if [[ ${bit} == "x86_64" ]]; then
-		wget --no-check-certificate -O "adbyby.tar.gz" "https://raw.githubusercontent.com/adbyby/Files/master/linux.64.tar.gz"
-	else
-		wget --no-check-certificate -O "adbyby.tar.gz" "https://raw.githubusercontent.com/adbyby/Files/master/linux.86.tar.gz"
-	fi
-	[[ ! -e "adbyby.tar.gz" ]] && echo -e "${Error} ADbyby 下载失败 !" && exit 1
-	tar -xzf adbyby.tar.gz && rm -rf adbyby.tar.gz
-	[[ ! -e "${adbyby_file}" ]] && echo -e "${Error} ADbyby 解压失败 !" && exit 1
-	cd bin
-	chmod 777 adbyby
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/other/adhook.ini"
+	echo -e "${Error} 上游项目 ADbyby 已停止维护，其文件仓库 adbyby/Files 已删除（404），无法自动下载安装 !"
+	echo -e "${Tip} 如需继续使用本脚本管理旧版本，请手动将 ADbyby 二进制放置到 /usr/local/adbyby/bin/ 后再执行安装/启动。"
+	exit 1
 }
 Service_adbyby(){
 	if [[ ${release} = "centos" ]]; then
-		if ! wget --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/adbyby_centos -O /etc/init.d/adbyby; then
+		if ! wget --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/service/adbyby_centos -O /etc/init.d/adbyby; then
 			echo -e "${Error} ADbyby服务 管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/adbyby
 		chkconfig --add adbyby
 		chkconfig adbyby on
 	else
-		if ! wget --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/adbyby_debian -O /etc/init.d/adbyby; then
+		if ! wget --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/service/adbyby_debian -O /etc/init.d/adbyby; then
 			echo -e "${Error} ADbyby服务 管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/adbyby
@@ -88,6 +79,8 @@ Installation_dependency(){
 Install_adbyby(){
 	[[ -e ${adbyby_file} ]] && echo -e "${Error} 检测到 ADbyby 已安装 !" && exit 1
 	check_sys
+	echo -e "${Error} 上游项目 ADbyby 已停止维护，文件仓库 adbyby/Files 已删除（404），无法自动安装 !"
+	exit 1
 	echo -e "${Info} 开始安装/配置 依赖..."
 	Installation_dependency
 	echo -e "${Info} 开始下载/安装..."
@@ -156,7 +149,7 @@ Del_iptables(){
 }
 Save_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
 	else
 		iptables-save > /etc/iptables.up.rules
 	fi
@@ -165,12 +158,14 @@ Set_iptables(){
 	echo -e "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
 	sysctl -p
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
-		chkconfig --level 2345 iptables on
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+		chkconfig --level 2345 iptables on >/dev/null 2>&1 || true
 	else
 		iptables-save > /etc/iptables.up.rules
-		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
-		chmod +x /etc/network/if-pre-up.d/iptables
+		if [[ -d /etc/network/if-pre-up.d ]]; then
+			echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
+			chmod +x /etc/network/if-pre-up.d/iptables
+		fi
 	fi
 }
 echo && echo -e "请输入一个数字来选择选项

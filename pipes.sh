@@ -38,9 +38,13 @@ check_installed_status(){
 	[[ ! -e ${pipes_file} ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} PipeSocks 没有安装，请检查 !" && exit 1
 }
 check_new_ver(){
-	#pipes_new_ver=`curl -m 10 -s "https://pipesocks.github.io/js/index.js" | sed -n "15p" | awk -F ": " '{print $NF}' | sed 's/"//g;s/,//g'`
-	pipes_new_ver=`wget -qO- "https://pipesocks.github.io/dist.json" | sed -n "15p" | awk -F ": " '{print $NF}' | sed 's/"//g;s/,//g'`
-	[[ -z ${pipes_new_ver} ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} PipeSocks 最新版本获取失败 !" && exit 1
+	pipes_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 https://api.github.com/repos/pipesocks/pipesocks/releases/latest | grep -m1 '"tag_name"' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/;s/^v//')
+	if [[ -z ${pipes_new_ver} ]]; then
+		pipes_new_ver=$(wget --no-check-certificate --max-redirect=0 -S -O /dev/null "https://github.com/pipesocks/pipesocks/releases/latest" 2>&1 | awk -F'/tag/' '/^  Location:/{print $2}' | tr -d '\r' | sed 's/^v//' | head -n 1)
+	fi
+	# 项目已停更，API 不可用时回退到最后一个发布版本 2.3
+	[[ -z ${pipes_new_ver} ]] && pipes_new_ver="2.3"
+	echo -e "${Info_font_prefix}[信息]${Font_suffix} PipeSocks 最新版本为 [v${pipes_new_ver}] !"
 }
 check_ver_comparison(){
 	pipes_now_ver=`cat ${pipes_ver}`
@@ -71,10 +75,10 @@ Download_pipes(){
 	else
 		echo -e "${Error_font_prefix}[错误]${Font_suffix} 不支持 ${bit} !" && exit 1
 	fi
-	[[ ! -e "pipesocks-linux.tar.xz" ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} PipeSocks 下载失败 !" && exit 1
+	[[ ! -s "pipesocks-linux.tar.xz" ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} PipeSocks 下载失败 !" && rm -f pipesocks-linux.tar.xz && exit 1
 	[[ -e ${pipes_file} ]] && rm -rf ${pipes_file}
-	tar -xJf pipesocks-linux.tar.xz && rm -rf pipesocks-linux.tar.xz
-	[[ ! -e ${pipes_file} ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} PipeSocks 解压失败或压缩文件不完整 !" && exit 1
+	tar -xJf pipesocks-linux.tar.xz && rm -f pipesocks-linux.tar.xz
+	[[ ! -e "pipesocks" ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} PipeSocks 解压失败或压缩文件不完整 !" && exit 1
 	mv pipesocks pipes
 	mkdir pipesocks/
 	mv pipes pipesocks/pipesocks
@@ -83,14 +87,14 @@ Download_pipes(){
 }
 Service_pipes(){
 	if [[ ${release} = "centos" ]]; then
-		if ! wget --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/pipes_centos -O /etc/init.d/pipes; then
+		if ! wget --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/service/pipes_centos -O /etc/init.d/pipes; then
 			echo -e "${Error} ShadowsocksR服务 管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/pipes
 		chkconfig --add pipes
 		chkconfig pipes on
 	else
-		if ! wget --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/pipes_debian -O /etc/init.d/pipes; then
+		if ! wget --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/service/pipes_debian -O /etc/init.d/pipes; then
 			echo -e "${Error} ShadowsocksR服务 管理脚本下载失败 !" && exit 1
 		fi
 		chmod +x /etc/init.d/pipes
@@ -103,24 +107,26 @@ Add_iptables(){
 	iptables -I INPUT -m state --state NEW -m udp -p udp --dport ${pipes_port} -j ACCEPT
 }
 Del_iptables(){
-	iptables -D INPUT -m state --state NEW -m tcp -p tcp --dport ${pump_port} -j ACCEPT
-	iptables -D INPUT -m state --state NEW -m udp -p udp --dport ${pump_port} -j ACCEPT
+	iptables -D INPUT -m state --state NEW -m tcp -p tcp --dport ${pipes_port} -j ACCEPT
+	iptables -D INPUT -m state --state NEW -m udp -p udp --dport ${pipes_port} -j ACCEPT
 }
 Save_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
 	else
 		iptables-save > /etc/iptables.up.rules
 	fi
 }
 Set_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
-		chkconfig --level 2345 iptables on
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+		chkconfig --level 2345 iptables on >/dev/null 2>&1 || true
 	else
 		iptables-save > /etc/iptables.up.rules
-		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
-		chmod +x /etc/network/if-pre-up.d/iptables
+		if [[ -d /etc/network/if-pre-up.d ]]; then
+			echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
+			chmod +x /etc/network/if-pre-up.d/iptables
+		fi
 	fi
 }
 Write_config(){

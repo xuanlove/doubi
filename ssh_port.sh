@@ -107,19 +107,46 @@ choose_the_way(){
 		echo -e "${Error} 请输入正确的数字 [1-2]" && exit 1
 	fi
 }
+check_sshd_config(){
+	local sshd_bin
+	sshd_bin=$(command -v sshd 2>/dev/null || echo /usr/sbin/sshd)
+	[[ -x "${sshd_bin}" ]] || return 0
+	if ! "${sshd_bin}" -t 2>/tmp/sshd_test.err; then
+		echo -e "${Error} SSH 配置检测失败：$(cat /tmp/sshd_test.err)"
+		[[ -e /etc/ssh/sshd_config.bak ]] && cp -f /etc/ssh/sshd_config.bak "${CONF}"
+		return 1
+	fi
+	return 0
+}
+Set_SELinux_Port(){
+	if command -v getenforce >/dev/null 2>&1 && [[ "$(getenforce 2>/dev/null)" == "Enforcing" ]] && command -v semanage >/dev/null 2>&1; then
+		if ! semanage port -l 2>/dev/null | grep -q "ssh_port_t.*\b${new_port}\b"; then
+			semanage port -a -t ssh_port_t -p tcp "${new_port}" 2>/dev/null || semanage port -m -t ssh_port_t -p tcp "${new_port}" 2>/dev/null || true
+		fi
+	fi
+}
+Get_SSH_port_status(){
+	local p=$1
+	if command -v ss >/dev/null 2>&1; then
+		ss -lntp 2>/dev/null | grep -E "sshd|ssh" | grep -Eq "[:.]${p}([[:space:]]|$)"
+	else
+		netstat -lntp 2>/dev/null | grep ssh | awk '{print $4}' | grep -qw "${p}"
+	fi
+}
 Direct_modification(){
 	echo -e "${Info} 删除旧端口配置..."
 	sed -i "/Port ${port}/d" "${CONF}"
 	echo -e "${Info} 添加新端口配置..."
 	echo -e "\nPort ${new_port}" >> "${CONF}"
+	check_sshd_config || exit 1
+	Set_SELinux_Port
 	${SSH_init} restart
 	sleep 2s
 	check_pid
 	if [[ -z ${PID} ]]; then
 			echo -e "${Error} SSH 启动失败 !${bak_text}" && exit 1
 		else
-			port_status=$(netstat -lntp|grep ssh|awk '{print $4}'|grep -w "${new_port}")
-			if [[ -z ${port_status} ]]; then
+			if ! Get_SSH_port_status "${new_port}"; then
 				echo -e "${Error} SSH 端口修改失败 !${bak_text}" && exit 1
 			else
 				Del_iptables_ACCEPT
@@ -137,14 +164,15 @@ Conservative_modifications(){
 	if [[ $1 != "End" ]]; then
 		echo -e "${Info} 添加新端口配置..."
 		echo -e "\nPort ${new_port}" >> "${CONF}"
+		check_sshd_config || exit 1
+		Set_SELinux_Port
 		${SSH_init} restart
 		sleep 2s
 		check_pid
 		if [[ -z ${PID} ]]; then
 			echo -e "${Error} SSH 启动失败 !${bak_text}" && exit 1
 		else
-			port_status=$(netstat -lntp|grep ssh|awk '{print $4}'|grep -w "${new_port}")
-			if [[ -z ${port_status} ]]; then
+			if ! Get_SSH_port_status "${new_port}"; then
 				echo -e "${Error} SSH 端口添加失败 !${bak_text}" && exit 1
 			else
 				Add_iptables_ACCEPT
@@ -162,6 +190,7 @@ Conservative_modifications(){
 		rm -rf "${file}/ssh_port.conf"
 		echo -e "${Info} 删除旧端口配置..."
 		sed -i "/Port ${port}/d" "${CONF}"
+		check_sshd_config || exit 1
 		${SSH_init} restart
 		sleep 2s
 		check_pid
@@ -194,12 +223,14 @@ Add_iptables_DROP(){
 	iptables -I INPUT -m state --state NEW -m tcp -p tcp --dport ${port} -j DROP
 }
 Del_iptables_DROP(){
-	iptables -D INPUT -m state --state NEW -m tcp -p tcp --dport ${new_port} -j DROP
+	iptables -D INPUT -m state --state NEW -m tcp -p tcp --dport ${port} -j DROP
 }
 Set_iptables(){
 	iptables-save > /etc/iptables.up.rules
-	echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
-	chmod +x /etc/network/if-pre-up.d/iptables
+	if [[ -d /etc/network/if-pre-up.d ]]; then
+		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
+		chmod +x /etc/network/if-pre-up.d/iptables
+	fi
 }
 check_sys
 [[ ${release} != "debian" ]] && [[ ${release} != "ubuntu" ]] && echo -e "${Error} 本脚本不支持当前系统 ${release} !" && exit 1

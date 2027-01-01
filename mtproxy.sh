@@ -87,18 +87,22 @@ Download_mtproxy(){
 Download_secret(){
 	[[ -e "${mtproxy_secret}" ]] && rm -rf "${mtproxy_secret}"
 	wget --no-check-certificate -q "https://core.telegram.org/getProxySecret" -O "${mtproxy_secret}"
-	[[ ! -e "${mtproxy_secret}" ]] && echo -e "${Error} MTProxy Secret下载失败! 脚本将会继续安装但会启动失败，请尝试手动下载：${Green_font_prefix}wget --no-check-certificate -q \"https://core.telegram.org/getProxySecret\" -O \"${mtproxy_secret}\"${Font_color_suffix}"
+	if [[ ! -s "${mtproxy_secret}" ]]; then
+		echo -e "${Error} MTProxy Secret下载失败(核心文件缺失，请检查 core.telegram.org 连通性)，请尝试手动下载：${Green_font_prefix}wget --no-check-certificate -q \"https://core.telegram.org/getProxySecret\" -O \"${mtproxy_secret}\"${Font_color_suffix}" && exit 1
+	fi
 	echo -e "${Info} MTProxy Secret下载成功!"
 }
 Download_multi(){
 	[[ -e "${mtproxy_multi}" ]] && rm -rf "${mtproxy_multi}"
 	wget --no-check-certificate -q "https://core.telegram.org/getProxyConfig" -O "${mtproxy_multi}"
-	[[ ! -e "${mtproxy_multi}" ]] && echo -e "${Error} MTProxy Multi下载失败!脚本将会继续安装但会启动失败，请尝试手动下载：${Green_font_prefix}wget --no-check-certificate -q \"https://core.telegram.org/getProxyConfig\" -O \"${mtproxy_multi}\"${Font_color_suffix}"
+	if [[ ! -s "${mtproxy_multi}" ]]; then
+		echo -e "${Error} MTProxy Multi下载失败(核心文件缺失，请检查 core.telegram.org 连通性)，请尝试手动下载：${Green_font_prefix}wget --no-check-certificate -q \"https://core.telegram.org/getProxyConfig\" -O \"${mtproxy_multi}\"${Font_color_suffix}" && exit 1
+	fi
 	echo -e "${Info} MTProxy Secret下载成功!"
 }
 Service_mtproxy(){
 	if [[ ${release} = "centos" ]]; then
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/mtproxy_centos" -O /etc/init.d/mtproxy; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/mtproxy_centos" -O /etc/init.d/mtproxy; then
 			echo -e "${Error} MTProxy服务 管理脚本下载失败 !"
 			rm -rf "${file}"
 			exit 1
@@ -107,7 +111,7 @@ Service_mtproxy(){
 		chkconfig --add mtproxy
 		chkconfig mtproxy on
 	else
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/mtproxy_debian" -O /etc/init.d/mtproxy; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/mtproxy_debian" -O /etc/init.d/mtproxy; then
 			echo -e "${Error} MTProxy服务 管理脚本下载失败 !"
 			rm -rf "${file}"
 			exit 1
@@ -493,7 +497,7 @@ View_user_connection_info(){
 	if [[ "${mtproxy_connection_info}" == "1" ]]; then
 		View_user_connection_info_1 ""
 	elif [[ "${mtproxy_connection_info}" == "2" ]]; then
-		echo -e "${Tip} 检测IP归属地(ipip.net)，如果IP较多，可能时间会比较长..."
+		echo -e "${Tip} 检测IP归属地(ipinfo.io)，如果IP较多，可能时间会比较长..."
 		View_user_connection_info_1 "IP_address"
 	else
 		echo -e "${Error} 请输入正确的数字(1-2)" && exit 1
@@ -517,7 +521,7 @@ get_IP_address(){
 		for((integer_1 = ${user_IP_total}; integer_1 >= 1; integer_1--))
 		do
 			IP=$(echo "${user_IP}" |sed -n "$integer_1"p)
-			IP_address=$(wget -qO- -t1 -T2 http://freeapi.ipip.net/${IP}|sed 's/\"//g;s/,//g;s/\[//g;s/\]//g')
+			IP_address=$(wget -qO- -t1 -T2 "https://ipinfo.io/${IP}/json" | awk -F'"' '/"country":/{c=$4} /"region":/{r=$4} /"city":/{ci=$4} END{print c" "r" "ci}' | sed 's/  */ /g;s/^ //;s/ $//')
 			echo -e "${Green_font_prefix}${IP}${Font_color_suffix} (${IP_address})"
 			sleep 1s
 		done
@@ -729,29 +733,31 @@ Del_iptables(){
 }
 Save_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
 	else
 		iptables-save > /etc/iptables.up.rules
 	fi
 }
 Set_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
-		chkconfig --level 2345 iptables on
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+		chkconfig --level 2345 iptables on >/dev/null 2>&1 || true
 	else
 		iptables-save > /etc/iptables.up.rules
-		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
-		chmod +x /etc/network/if-pre-up.d/iptables
+		if [[ -d /etc/network/if-pre-up.d ]]; then
+			echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
+			chmod +x /etc/network/if-pre-up.d/iptables
+		fi
 	fi
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/mtproxy.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/mtproxy.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
 	if [[ -e "/etc/init.d/mtproxy" ]]; then
 		rm -rf /etc/init.d/mtproxy
 		Service_mtproxy
 	fi
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/mtproxy.sh" && chmod +x mtproxy.sh
+	wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/mtproxy.sh" && chmod +x mtproxy.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 check_sys

@@ -215,10 +215,10 @@ Analysis_Config(){
 			if [[ ${analysis_type} == "add" ]]; then
 				exit_GG
 			else
-				continue
+				return 1
 			fi
 		fi
-		ssr_config
+		ssr_config || return 1
 	else
 		Config_info=$(echo -e "${Config_info_base64}"|cut -c 6-2000|base64 -d)
 		if [[ -z ${Config_info} ]]; then
@@ -226,10 +226,10 @@ Analysis_Config(){
 			if [[ ${analysis_type} == "add" ]]; then
 				exit_GG
 			else
-				continue
+				return 1
 			fi
 		fi
-		ss_config
+		ss_config || return 1
 	fi
 }
 ss_config(){
@@ -242,7 +242,7 @@ ss_config(){
 		if [[ ${analysis_type} == "add" ]]; then
 			exit_GG
 		else
-			continue
+			return 1
 		fi
 	fi
 	method=$(echo -e "${zuo}"|awk -F ":" '{print $1}')
@@ -254,7 +254,7 @@ ss_config(){
 		if [[ ${analysis_type} == "add" ]]; then
 			exit_GG
 		else
-			continue
+			return 1
 		fi
 	fi
 }
@@ -275,7 +275,7 @@ ssr_config(){
 		if [[ ${analysis_type} == "add" ]]; then
 			exit_GG
 		else
-			Continue_if
+			return 1
 		fi
 	fi
 	passwd=$(echo -e "${passwd_base64}"|base64 -d)
@@ -285,12 +285,28 @@ ssr_config(){
 		if [[ ${analysis_type} == "add" ]]; then
 			exit_GG
 		else
-			continue
+			return 1
 		fi
 	fi
 }
 Start_Client(){
-	nohup python "${SSR_folder}/local.py" -b "127.0.0.1" -l "${local_port}" -s "${ip}" -p "${port}" -k "${passwd}" -m "${method}" -O "${protocol}" -o "${obfs}" > /dev/null 2>&1 &
+	python_bin=""
+	for py in python2 python2.7 python; do
+		command -v "${py}" >/dev/null 2>&1 || continue
+		if [[ "$("${py}" -c 'import sys;print(sys.version_info[0])' 2>/dev/null)" == "2" ]]; then
+			python_bin="${py}"
+			break
+		fi
+	done
+	if [[ -z "${python_bin}" ]]; then
+		echo -e "${Error} 未找到 Python 2（ShadowsocksR local.py 仅支持 Python 2），请先安装 python2 !" | tee -a ${log_file}
+		if [[ ${analysis_type} == "add" ]]; then
+			exit_GG
+		else
+			return 1
+		fi
+	fi
+	nohup "${python_bin}" "${SSR_folder}/local.py" -b "127.0.0.1" -l "${local_port}" -s "${ip}" -p "${port}" -k "${passwd}" -m "${method}" -O "${protocol}" -o "${obfs}" > /dev/null 2>&1 &
 	sleep 2s
 	PID=$(ps -ef |grep -v grep | grep "local.py" | grep "${local_port}" |awk '{print $2}')
 	if [[ -z ${PID} ]]; then
@@ -298,7 +314,7 @@ Start_Client(){
 		if [[ ${analysis_type} == "add" ]]; then
 			exit_GG
 		else
-			continue
+			return 1
 		fi
 	fi
 }
@@ -318,7 +334,7 @@ Socks5_test(){
 		if [[ ${analysis_type} == "add" ]]; then
 			exit_GG
 		else
-			continue
+			return 1
 		fi
 	fi
 	echo "---------------------------------------------------------"
@@ -336,8 +352,8 @@ Test(){
 	local_port=$(rand)
 	for((integer = 1; integer <= "${Like_num}"; integer++))
 	do
-		Analysis_Config "${integer}"
-		Start_Client
+		Analysis_Config "${integer}" || continue
+		Start_Client || continue
 		Socks5_test
 	done
 	exit_GG
@@ -347,8 +363,11 @@ Test_add(){
 	cd ${SSR_folder}
 	local_port=$(rand)
 	set_config_user
-	[[ $? == 2 ]] && analysis_type="add" && Analysis_Config "1"
-	Start_Client
+	if [[ $? == 2 ]]; then
+		analysis_type="add"
+		Analysis_Config "1" || exit_GG
+	fi
+	Start_Client || exit_GG
 	Socks5_test
 	exit_GG
 }

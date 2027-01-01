@@ -68,14 +68,9 @@ check_pid(){
 	PID=`ps -ef| grep "lightsocks"| grep -v "grep" | grep -v "lightsocks.sh"| grep -v "init.d" |grep -v "service" |awk '{print $2}'`
 }
 check_new_ver(){
-	lightsocks_new_ver=$(wget --no-check-certificate -qO- https://github.com/gwuhaolin/lightsocks/releases/latest | grep "<title>" | sed -r 's/.*Release (.+) · gwuhaolin.*/\1/')
-	if [[ -z ${lightsocks_new_ver} ]]; then
-		echo -e "${Error} Lightsocks 最新版本获取失败，请手动获取最新版本号[ https://github.com/gwuhaolin/lightsocks/releases/latest ]"
-		read -e -p "请输入版本号 [ 格式是日期 , 如 1.0.6 ] :" lightsocks_new_ver
-		[[ -z "${lightsocks_new_ver}" ]] && echo "取消..." && exit 1
-	else
-		echo -e "${Info} 检测到 Lightsocks 最新版本为 [ ${lightsocks_new_ver} ]"
-	fi
+	echo -e "${Error} 上游项目 Lightsocks 仓库 gwuhaolin/lightsocks 已删除（404），无法检查或下载新版本 !"
+	echo -e "${Tip} 建议迁移到仓库内的 brook.sh 或 goflyway.sh，本脚本仅可用于管理已存在的旧版 Lightsocks。"
+	exit 1
 }
 check_ver_comparison(){
 	check_pid
@@ -85,34 +80,21 @@ check_ver_comparison(){
 	Start_lightsocks
 }
 Download_lightsocks(){
-	cd ${file}
-	if [ ${bit} == "x86_64" ]; then
-		wget --no-check-certificate -N "https://github.com/gwuhaolin/lightsocks/releases/download/${lightsocks_new_ver}/lightsocks_${lightsocks_new_ver}_linux_amd64.tar.gz"
-		mv "lightsocks_${lightsocks_new_ver}_linux_amd64.tar.gz" "lightsocks_linux.tar.gz"
-	else
-		wget --no-check-certificate -N "https://github.com/gwuhaolin/lightsocks/releases/download/${lightsocks_new_ver}/lightsocks_${lightsocks_new_ver}_linux_386.tar.gz"
-		mv "lightsocks_${lightsocks_new_ver}_linux_386.tar.gz" "lightsocks_linux.tar.gz"
-	fi
-	[[ ! -s "lightsocks_linux.tar.gz" ]] && echo -e "${Error} Lightsocks 压缩包下载失败 !" && rm -rf "${file}" && exit 1
-	tar -xzf "lightsocks_linux.tar.gz"
-	rm -rf lightsocks_linux.tar.gz
-	[[ ! -e "lightsocks-server" ]] && echo -e "${Error} Lightsocks 压缩包解压失败 !" && rm -rf "${file}" && exit 1
-	mv lightsocks-server lightsocks
-	chmod +x lightsocks
-	rm -rf lightsocks-local
-	rm -rf LICENSE
-	rm -rf readme.md
+	echo -e "${Error} 上游项目 Lightsocks 仓库 gwuhaolin/lightsocks 已删除（404），无法自动下载安装 !"
+	echo -e "${Tip} 建议迁移到仓库内的 brook.sh 或 goflyway.sh，本脚本仍可用于管理已存在的旧版 Lightsocks。"
+	rm -rf "${file}"
+	exit 1
 }
 Service_lightsocks(){
 	if [[ ${release} = "centos" ]]; then
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/lightsocks_centos" -O /etc/init.d/lightsocks; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/lightsocks_centos" -O /etc/init.d/lightsocks; then
 			echo -e "${Error} Lightsocks服务 管理脚本下载失败 !" && rm -rf "${file}" && exit 1
 		fi
 		chmod +x "/etc/init.d/lightsocks"
 		chkconfig --add lightsocks
 		chkconfig lightsocks on
 	else
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/lightsocks_debian" -O /etc/init.d/lightsocks; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/lightsocks_debian" -O /etc/init.d/lightsocks; then
 			echo -e "${Error} Lightsocks服务 管理脚本下载失败 !" && rm -rf "${file}" && exit 1
 		fi
 		chmod +x "/etc/init.d/lightsocks"
@@ -237,6 +219,9 @@ Modify_config_password(){
 Install_lightsocks(){
 	check_root
 	[[ -e ${lightsocks_file} ]] && echo -e "${Error} 检测到 Lightsocks 已安装 !" && exit 1
+	echo -e "${Error} 上游项目 Lightsocks 仓库 gwuhaolin/lightsocks 已删除（404），无法自动下载安装 !"
+	echo -e "${Tip} 建议迁移到仓库内的 brook.sh 或 goflyway.sh，本脚本仅可用于管理已存在的旧版 Lightsocks。"
+	exit 1
 	echo -e "${Info} 开始设置 用户配置..."
 	Set_port
 	echo -e "${Info} 开始安装/配置 依赖..."
@@ -346,7 +331,7 @@ urlsafe_base64(){
 lightsocks_link(){
 	Lightsocks_URL_1=$(urlsafe_base64 "${ip}:${port}:${password}")
 	Lightsocks_URL="lightsocks://${Lightsocks_URL_1}"
-	Lightsocks_QRcode="http://doub.pw/qr/qr.php?text=${Lightsocks_URL}"
+	Lightsocks_QRcode="https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${Lightsocks_URL}"
 	Lightsocks_link_1=" 链接\t: ${Red_font_prefix}${Lightsocks_URL}${Font_color_suffix} \n 二维码 : ${Red_font_prefix}${Lightsocks_QRcode}${Font_color_suffix} \n "
 }
 View_Log(){
@@ -408,7 +393,7 @@ View_user_connection_info(){
 	if [[ "${lightsocks_connection_info}" == "1" ]]; then
 		View_user_connection_info_1 ""
 	elif [[ "${lightsocks_connection_info}" == "2" ]]; then
-		echo -e "${Tip} 检测IP归属地(ipip.net)，如果IP较多，可能时间会比较长..."
+		echo -e "${Tip} 检测IP归属地(ipinfo.io)，如果IP较多，可能时间会比较长..."
 		View_user_connection_info_1 "IP_address"
 	else
 		echo -e "${Error} 请输入正确的数字(1-2)" && exit 1
@@ -435,7 +420,7 @@ get_IP_address(){
 		do
 			IP=$(echo "${user_IP_1}" |sed -n "$integer_1"p)
 			#echo "IP=${IP}"
-			IP_address=$(wget -qO- -t1 -T2 http://freeapi.ipip.net/${IP}|sed 's/\"//g;s/,//g;s/\[//g;s/\]//g')
+			IP_address=$(wget -qO- -t1 -T2 "https://ipinfo.io/${IP}/json" | awk -F'"' '/"country":/{c=$4} /"region":/{r=$4} /"city":/{ci=$4} END{print c" "r" "ci}' | sed 's/  */ /g;s/^ //;s/ $//')
 			#echo "IP_address=${IP_address}"
 			#user_IP="${user_IP}\n${IP}(${IP_address})"
 			echo -e "${Green_font_prefix}${IP}${Font_color_suffix} (${IP_address})"
@@ -522,29 +507,31 @@ Del_iptables(){
 }
 Save_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
 	else
 		iptables-save > /etc/iptables.up.rules
 	fi
 }
 Set_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
-		chkconfig --level 2345 iptables on
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+		chkconfig --level 2345 iptables on >/dev/null 2>&1 || true
 	else
 		iptables-save > /etc/iptables.up.rules
-		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
-		chmod +x /etc/network/if-pre-up.d/iptables
+		if [[ -d /etc/network/if-pre-up.d ]]; then
+			echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
+			chmod +x /etc/network/if-pre-up.d/iptables
+		fi
 	fi
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/lightsocks.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/lightsocks.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
 	if [[ -e "/etc/init.d/lightsocks" ]]; then
 		rm -rf /etc/init.d/lightsocks
 		Service_lightsocks
 	fi
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/lightsocks.sh" && chmod +x lightsocks.sh
+	wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/lightsocks.sh" && chmod +x lightsocks.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 check_sys

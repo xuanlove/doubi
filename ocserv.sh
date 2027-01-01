@@ -10,7 +10,7 @@ export PATH
 #	Blog: https://doub.io/vpnzy-7/
 #=================================================
 sh_ver="1.0.5"
-file="/usr/local/sbin/ocserv"
+file="/usr/sbin/ocserv"
 conf_file="/etc/ocserv"
 conf="/etc/ocserv/ocserv.conf"
 passwd_file="/etc/ocserv/ocpasswd"
@@ -69,26 +69,19 @@ Get_ip(){
 	fi
 }
 Download_ocserv(){
-	mkdir "ocserv" && cd "ocserv"
-	wget "ftp://ftp.infradead.org/pub/ocserv/ocserv-${ocserv_ver}.tar.xz"
-	[[ ! -s "ocserv-${ocserv_ver}.tar.xz" ]] && echo -e "${Error} ocserv 源码文件下载失败 !" && rm -rf "ocserv/" && rm -rf "ocserv-${ocserv_ver}.tar.xz" && exit 1
-	tar -xJf ocserv-0.11.8.tar.xz && cd ocserv-0.11.8
-	./configure
-	make
-	make install
-	cd .. && cd ..
-	rm -rf ocserv/
-	
-	if [[ -e ${file} ]]; then
-		mkdir "${conf_file}"
-		wget --no-check-certificate -N -P "${conf_file}" "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/other/ocserv.conf"
-		[[ ! -s "${conf}" ]] && echo -e "${Error} ocserv 配置文件下载失败 !" && rm -rf "${conf_file}" && exit 1
-	else
-		echo -e "${Error} ocserv 编译安装失败，请检查！" && exit 1
+	apt-get update
+	apt-get install -y ocserv
+	if [[ -z "$(command -v ocserv)" ]]; then
+		echo -e "${Error} ocserv 软件包安装失败，请检查软件源 !" && exit 1
 	fi
+	file="$(command -v ocserv)"
+	[[ -d ${conf_file} ]] || mkdir -p "${conf_file}"
+	mkdir -p "${conf_file}/ssl"
+	wget --no-check-certificate -O "${conf}" "https://raw.githubusercontent.com/xuanlove/doubi/master/other/ocserv.conf"
+	[[ ! -s "${conf}" ]] && echo -e "${Error} ocserv 配置文件下载失败 !" && rm -rf "${conf_file}" && exit 1
 }
 Service_ocserv(){
-	if ! wget --no-check-certificate https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/ocserv_debian -O /etc/init.d/ocserv; then
+	if ! wget --no-check-certificate https://raw.githubusercontent.com/xuanlove/doubi/master/service/ocserv_debian -O /etc/init.d/ocserv; then
 		echo -e "${Error} ocserv 服务 管理脚本下载失败 !" && over
 	fi
 	chmod +x /etc/init.d/ocserv
@@ -103,7 +96,8 @@ rand(){
 }
 Generate_SSL(){
 	lalala=$(rand)
-	mkdir /tmp/ssl && cd /tmp/ssl
+	rm -rf /tmp/ssl
+	mkdir -p /tmp/ssl && cd /tmp/ssl
 	echo -e 'cn = "'${lalala}'"
 organization = "'${lalala}'"
 serial = 1
@@ -136,7 +130,7 @@ tls_www_server' > server.tmpl
 	certtool --generate-certificate --load-privkey server-key.pem --load-ca-certificate ca-cert.pem --load-ca-privkey ca-key.pem --template server.tmpl --outfile server-cert.pem
 	[[ $? != 0 ]] && echo -e "${Error} 生成SSL证书文件失败(server-cert.pem) !" && over
 	
-	mkdir /etc/ocserv/ssl
+	mkdir -p /etc/ocserv/ssl
 	mv ca-cert.pem /etc/ocserv/ssl/ca-cert.pem
 	mv ca-key.pem /etc/ocserv/ssl/ca-key.pem
 	mv server-cert.pem /etc/ocserv/ssl/server-cert.pem
@@ -147,24 +141,9 @@ Installation_dependency(){
 	[[ ! -e "/dev/net/tun" ]] && echo -e "${Error} 你的VPS没有开启TUN，请联系IDC或通过VPS控制面板打开TUN/TAP开关 !" && exit 1
 	if [[ ${release} = "centos" ]]; then
 		echo -e "${Error} 本脚本不支持 CentOS 系统 !" && exit 1
-	elif [[ ${release} = "debian" ]]; then
-		cat /etc/issue |grep 9\..*>/dev/null
-		if [[ $? = 0 ]]; then
-			apt-get update
-			apt-get install vim net-tools pkg-config build-essential libgnutls28-dev libwrap0-dev liblz4-dev libseccomp-dev libreadline-dev libnl-nf-3-dev libev-dev gnutls-bin -y
-		else
-			mv /etc/apt/sources.list /etc/apt/sources.list.bak
-			wget --no-check-certificate -O "/etc/apt/sources.list" "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/sources/us.sources.list"
-			apt-get update
-			apt-get install vim net-tools pkg-config build-essential libgnutls28-dev libwrap0-dev liblz4-dev libseccomp-dev libreadline-dev libnl-nf-3-dev libev-dev gnutls-bin -y
-			rm -rf /etc/apt/sources.list
-			mv /etc/apt/sources.list.bak /etc/apt/sources.list
-			apt-get update
-		fi
-	else
-		apt-get update
-		apt-get install vim net-tools pkg-config build-essential libgnutls28-dev libwrap0-dev liblz4-dev libseccomp-dev libreadline-dev libnl-nf-3-dev libev-dev gnutls-bin -y
 	fi
+	apt-get update
+	apt-get install -y vim net-tools gnutls-bin
 }
 Install_ocserv(){
 	check_root
@@ -429,35 +408,22 @@ Uninstall_ocserv(){
 		Read_config
 		Del_iptables
 		Save_iptables
-		update-rc.d -f ocserv remove
+		update-rc.d -f ocserv remove 2>/dev/null
 		rm -rf /etc/init.d/ocserv
+		apt-get remove --purge -y ocserv
 		rm -rf "${conf_file}"
 		rm -rf "${log_file}"
-		cd '/usr/local/bin' && rm -f occtl
-		rm -f ocpasswd
-		cd '/usr/local/bin' && rm -f ocserv-fw
-		cd '/usr/local/sbin' && rm -f ocserv
-		cd '/usr/local/share/man/man8' && rm -f ocserv.8
-		rm -f ocpasswd.8
-		rm -f occtl.8
 		echo && echo "ocserv 卸载完成 !" && echo
 	else
 		echo && echo "卸载已取消..." && echo
 	fi
 }
 over(){
-	update-rc.d -f ocserv remove
+	update-rc.d -f ocserv remove 2>/dev/null
 	rm -rf /etc/init.d/ocserv
 	rm -rf "${conf_file}"
 	rm -rf "${log_file}"
-	cd '/usr/local/bin' && rm -f occtl
-	rm -f ocpasswd
-	cd '/usr/local/bin' && rm -f ocserv-fw
-	cd '/usr/local/sbin' && rm -f ocserv
-	cd '/usr/local/share/man/man8' && rm -f ocserv.8
-	rm -f ocpasswd.8
-	rm -f occtl.8
-	echo && echo "安装过程错误，ocserv 卸载完成 !" && echo
+	echo && echo "安装过程错误，已清理 ocserv 相关配置 !" && echo
 }
 Add_iptables(){
 	iptables -I INPUT -m state --state NEW -m tcp -p tcp --dport ${set_tcp_port} -j ACCEPT
@@ -471,9 +437,13 @@ Save_iptables(){
 	iptables-save > /etc/iptables.up.rules
 }
 Set_iptables(){
-	echo -e "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
-	sysctl -p
-	ifconfig_status=$(ifconfig)
+	if grep -q '^net\.ipv4\.ip_forward' /etc/sysctl.conf 2>/dev/null; then
+		sed -i 's/^net\.ipv4\.ip_forward.*/net.ipv4.ip_forward=1/' /etc/sysctl.conf
+	else
+		echo "net.ipv4.ip_forward=1" >> /etc/sysctl.conf
+	fi
+	sysctl -p >/dev/null 2>&1
+	ifconfig_status=$(ifconfig 2>/dev/null)
 	if [[ -z ${ifconfig_status} ]]; then
 		echo -e "${Error} ifconfig 未安装 !"
 		read -e -p "请手动输入你的网卡名(一般情况下，网卡名为 eth0，Debian9 则为 ens3，CentOS Ubuntu 最新版本可能为 enpXsX(X代表数字或字母)，OpenVZ 虚拟化则为 venet0):" Network_card
@@ -501,17 +471,19 @@ Set_iptables(){
 	iptables -t nat -A POSTROUTING -o ${Network_card} -j MASQUERADE
 	
 	iptables-save > /etc/iptables.up.rules
-	echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
-	chmod +x /etc/network/if-pre-up.d/iptables
+	if [[ -d /etc/network/if-pre-up.d ]]; then
+		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
+		chmod +x /etc/network/if-pre-up.d/iptables
+	fi
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ocserv.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/ocserv.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
 	if [[ -e "/etc/init.d/ocserv" ]]; then
 		rm -rf /etc/init.d/ocserv
 		Service_ocserv
 	fi
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ocserv.sh" && chmod +x ocserv.sh
+	wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/ocserv.sh" && chmod +x ocserv.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 check_sys

@@ -61,8 +61,10 @@ Save_iptables(){
 }
 Set_iptables(){
 	iptables-save > /etc/iptables.up.rules
-	echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
-	chmod +x /etc/network/if-pre-up.d/iptables
+	if [[ -d /etc/network/if-pre-up.d ]]; then
+		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
+		chmod +x /etc/network/if-pre-up.d/iptables
+	fi
 }
 check_tinyPortMapper(){
 	[[ ! -e ${File} ]] && echo -e "${Error} 没有安装 tinyPortMapper , 请检查 !" && exit 1
@@ -86,7 +88,10 @@ check_sys(){
 	bit=`uname -m`
 }
 check_new_ver(){
-	tinymapper_new_ver=$(wget --no-check-certificate -qO- https://api.github.com/repos/wangyu-/tinyPortMapper/releases | grep -o '"tag_name": ".*"' |grep -v '20180620.0'|head -n 1| sed 's/"//g;s/v//g' | sed 's/tag_name: //g')
+	tinymapper_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 https://api.github.com/repos/wangyu-/tinyPortMapper/releases/latest | grep -m1 '"tag_name"' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/;s/^v//')
+	if [[ -z ${tinymapper_new_ver} ]]; then
+		tinymapper_new_ver=$(wget --no-check-certificate --max-redirect=0 -S -O /dev/null "https://github.com/wangyu-/tinyPortMapper/releases/latest" 2>&1 | awk -F'/tag/' '/^  Location:/{print $2}' | tr -d '\r' | sed 's/^v//' | head -n 1)
+	fi
 	if [[ -z ${tinymapper_new_ver} ]]; then
 		echo -e "${Error} tinyPortMapper 最新版本获取失败，请手动获取最新版本号[ https://github.com/wangyu-/tinyPortMapper/releases ]"
 		read -e -p "请输入版本号 [ 格式是日期 , 如 20180224.0 ] :" tinymapper_new_ver
@@ -97,21 +102,22 @@ check_new_ver(){
 }
 Download_tinyPortMapper(){
 	cd ${Folder}
-	wget -N --no-check-certificate "https://github.com/wangyu-/tinyPortMapper/releases/download/${tinymapper_new_ver}/tinymapper_binaries.tar.gz"
-	[[ ! -e "tinymapper_binaries.tar.gz" ]] && echo -e "${Error} tinyPortMapper 压缩包下载失败 !" && exit 1
-	tar -xzf tinymapper_binaries.tar.gz
 	if [[ ${bit} == "x86_64" ]]; then
-		[[ ! -e "tinymapper_amd64" ]] && echo -e "${Error} tinyPortMapper 解压失败 !" && exit 1
-		mv tinymapper_amd64 tinymapper
+		tinymapper_arch="amd64"
+	elif [[ ${bit} == "i386" || ${bit} == "i686" ]]; then
+		tinymapper_arch="x86"
 	else
-		[[ ! -e "tinymapper_x86" ]] && echo -e "${Error} tinyPortMapper 解压失败 !" && exit 1
-		mv tinymapper_x86 tinymapper
+		echo -e "${Error} 不支持当前架构 [${bit}] !" && exit 1
 	fi
+	wget -N --no-check-certificate "https://github.com/wangyu-/tinyPortMapper/releases/download/${tinymapper_new_ver}/tinymapper_${tinymapper_arch}.tar.gz"
+	[[ ! -s "tinymapper_${tinymapper_arch}.tar.gz" ]] && echo -e "${Error} tinyPortMapper 压缩包下载失败 !" && exit 1
+	tar -xzf "tinymapper_${tinymapper_arch}.tar.gz"
+	[[ ! -e "tinymapper_${tinymapper_arch}" ]] && echo -e "${Error} tinyPortMapper 解压失败 !" && rm -f "tinymapper_${tinymapper_arch}.tar.gz" && exit 1
+	mv "tinymapper_${tinymapper_arch}" tinymapper
 	[[ ! -e "tinymapper" ]] && echo -e "${Error} tinyPortMapper 重命名失败 !" && exit 1
 	chmod +x tinymapper
 	rm -rf version.txt
-	rm -rf tinymapper_*
-	rm -rf tinymapper_binaries.tar.gz
+	rm -f "tinymapper_${tinymapper_arch}" "tinymapper_${tinymapper_arch}.tar.gz"
 }
 Install_tinyPortMapper(){
 	[[ -e ${File} ]] && echo -e "${Error} 已经安装 tinyPortMapper , 请检查 !" && exit 1
@@ -371,9 +377,9 @@ View_Log(){
 	tail -f ${LOG_File}
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/tinymapper.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/tinymapper.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/tinymapper.sh" && chmod +x tinymapper.sh
+	wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/tinymapper.sh" && chmod +x tinymapper.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 check_sys

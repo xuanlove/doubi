@@ -72,7 +72,10 @@ check_new_ver(){
 版本列表请去这里获取：${Green_font_prefix}[ https://github.com/txthinking/brook/releases ]${Font_color_suffix}"
 	read -e -p "直接回车即自动获取:" brook_new_ver
 	if [[ -z ${brook_new_ver} ]]; then
-		brook_new_ver=$(wget -qO- https://api.github.com/repos/txthinking/brook/releases| grep "tag_name"| head -n 1| awk -F ":" '{print $2}'| sed 's/\"//g;s/,//g;s/ //g')
+		brook_new_ver=$(wget -qO- -t1 -T3 https://api.github.com/repos/txthinking/brook/releases/latest | grep -m1 '"tag_name"' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')
+		if [[ -z ${brook_new_ver} ]]; then
+			brook_new_ver=$(wget --no-check-certificate --max-redirect=0 -S -O /dev/null "https://github.com/txthinking/brook/releases/latest" 2>&1 | awk -F'/tag/' '/^  Location:/{print $2}' | tr -d '\r' | head -n 1)
+		fi
 		[[ -z ${brook_new_ver} ]] && echo -e "${Error} Brook 最新版本获取失败！" && exit 1
 		echo -e "${Info} 检测到 Brook 最新版本为 [ ${brook_new_ver} ]"
 	else
@@ -99,27 +102,31 @@ check_ver_comparison(){
 	fi
 }
 Download_brook(){
-	[[ ! -e ${file} ]] && mkdir ${file}
+	[[ ! -e ${file} ]] && mkdir -p ${file}
 	cd ${file}
 	if [[ ${bit} == "x86_64" ]]; then
-		wget --no-check-certificate -N "https://github.com/txthinking/brook/releases/download/${brook_new_ver}/brook"
+		brook_arch="amd64"
+	elif [[ ${bit} == "i386" || ${bit} == "i686" ]]; then
+		brook_arch="386"
+	elif [[ ${bit} == "aarch64" || ${bit} == "arm64" ]]; then
+		brook_arch="arm64"
 	else
-		wget --no-check-certificate -N "https://github.com/txthinking/brook/releases/download/${brook_new_ver}/brook_linux_386"
-		mv brook_linux_386 brook
+		echo -e "${Error} 不支持当前架构 [${bit}] !" && exit 1
 	fi
-	[[ ! -e "brook" ]] && echo -e "${Error} Brook 下载失败 !" && rm -rf "${file}" && exit 1
+	wget --no-check-certificate -O brook "https://github.com/txthinking/brook/releases/download/${brook_new_ver}/brook_linux_${brook_arch}"
+	[[ ! -s "brook" ]] && echo -e "${Error} Brook 下载失败 !" && rm -f brook && rm -rf "${file}" && exit 1
 	chmod +x brook
 }
 Service_brook(){
 	if [[ ${release} = "centos" ]]; then
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/brook_centos" -O /etc/init.d/brook; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/brook_centos" -O /etc/init.d/brook; then
 			echo -e "${Error} Brook服务 管理脚本下载失败 !" && rm -rf "${file}" && exit 1
 		fi
 		chmod +x "/etc/init.d/brook"
 		chkconfig --add brook
 		chkconfig brook on
 	else
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/brook_debian" -O /etc/init.d/brook; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/brook_debian" -O /etc/init.d/brook; then
 			echo -e "${Error} Brook服务 管理脚本下载失败 !" && rm -rf "${file}" && exit 1
 		fi
 		chmod +x "/etc/init.d/brook"
@@ -215,21 +222,8 @@ Set_passwd(){
 	echo "========================" && echo
 }
 Set_protocol(){
-	echo -e "请选择 Brook 协议
- ${Green_font_prefix}1.${Font_color_suffix} Brook（新版协议，即 [servers]）
- ${Green_font_prefix}2.${Font_color_suffix} Brook Stream（旧版协议，即 [streamservers]，不推荐，除非使用新版协议速度慢）" && echo
-	read -e -p "(默认: 1. Brook（新版协议）):" bk_protocol
-	[[ -z "${bk_protocol}" ]] && bk_protocol="1"
-	if [[ ${bk_protocol} == "1" ]]; then
-		bk_protocol="servers"
-	elif [[ ${bk_protocol} == "2" ]]; then
-		bk_protocol="streamservers"
-	else
-		bk_protocol="servers"
-	fi
-	echo && echo "========================"
-	echo -e "	协议 : ${Green_font_prefix}${bk_protocol}${Font_color_suffix}"
-	echo "========================" && echo
+	echo -e "${Tip} 新版 Brook 已移除 servers / streamservers 多用户子命令，脚本将统一使用 server 模式（每个用户独立进程启动）。"
+	bk_protocol="server"
 }
 Set_brook(){
 	check_installed_status
@@ -439,7 +433,7 @@ View_brook(){
 			fi
 		fi
 	fi
-	if [[ ${protocol} == "servers" ]]; then
+	if [[ ${protocol} == "servers" || ${protocol} == "server" ]]; then
 		protocol="Brook(新版)"
 	elif [[ ${protocol} == "streamservers" ]]; then
 		protocol="Brook Stream(旧版)"
@@ -545,7 +539,7 @@ View_user_connection_info(){
 	if [[ "${brook_connection_info}" == "1" ]]; then
 		View_user_connection_info_1 ""
 	elif [[ "${brook_connection_info}" == "2" ]]; then
-		echo -e "${Tip} 检测IP归属地(ipip.net)，如果IP较多，可能时间会比较长..."
+		echo -e "${Tip} 检测IP归属地(ipinfo.io)，如果IP较多，可能时间会比较长..."
 		View_user_connection_info_1 "IP_address"
 	else
 		echo -e "${Error} 请输入正确的数字(1-2)" && exit 1
@@ -572,7 +566,7 @@ get_IP_address(){
 		do
 			IP=$(echo "${user_IP_1}" |sed -n "$integer_1"p)
 			#echo "IP=${IP}"
-			IP_address=$(wget -qO- -t1 -T2 http://freeapi.ipip.net/${IP}|sed 's/\"//g;s/,//g;s/\[//g;s/\]//g')
+			IP_address=$(wget -qO- -t1 -T2 "https://ipinfo.io/${IP}/json" | awk -F'"' '/"country":/{c=$4} /"region":/{r=$4} /"city":/{ci=$4} END{print c" "r" "ci}' | sed 's/  */ /g;s/^ //;s/ $//')
 			#echo "IP_address=${IP_address}"
 			#user_IP="${user_IP}\n${IP}(${IP_address})"
 			echo -e "${Green_font_prefix}${IP}${Font_color_suffix} (${IP_address})"
@@ -659,29 +653,31 @@ Del_iptables(){
 }
 Save_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
 	else
 		iptables-save > /etc/iptables.up.rules
 	fi
 }
 Set_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
-		chkconfig --level 2345 iptables on
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+		chkconfig --level 2345 iptables on >/dev/null 2>&1 || true
 	else
 		iptables-save > /etc/iptables.up.rules
-		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
-		chmod +x /etc/network/if-pre-up.d/iptables
+		if [[ -d /etc/network/if-pre-up.d ]]; then
+			echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
+			chmod +x /etc/network/if-pre-up.d/iptables
+		fi
 	fi
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/brook.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/brook.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
 	if [[ -e "/etc/init.d/brook" ]]; then
 		rm -rf /etc/init.d/brook
 		Service_brook
 	fi
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/brook.sh" && chmod +x brook.sh
+	wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/brook.sh" && chmod +x brook.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 check_sys

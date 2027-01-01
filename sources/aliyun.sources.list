@@ -1,7 +1,7 @@
-deb http://mirrors.aliyun.com/debian jessie main contrib non-free
-deb-src http://mirrors.aliyun.com/debian jessie main contrib non-free
-deb http://mirrors.aliyun.com/debian jessie-updates main contrib non-free
-deb http://mirrors.aliyun.com/debian jessie-backports main contrib non-free
-deb-src http://mirrors.aliyun.com/debian jessie-updates main contrib non-free
-deb http://mirrors.aliyun.com/debian-security jessie/updates main contrib non-free
-deb-src http://mirrors.aliyun.com/debian-security jessie/updates main contrib non-free
+deb http://mirrors.aliyun.com/debian trixie main contrib non-free
+deb-src http://mirrors.aliyun.com/debian trixie main contrib non-free
+deb http://mirrors.aliyun.com/debian trixie-updates main contrib non-free
+deb http://mirrors.aliyun.com/debian trixie-backports main contrib non-free
+deb-src http://mirrors.aliyun.com/debian trixie-updates main contrib non-free
+deb http://mirrors.aliyun.com/debian-security trixie-security main contrib non-free
+deb-src http://mirrors.aliyun.com/debian-security trixie-security main contrib non-free

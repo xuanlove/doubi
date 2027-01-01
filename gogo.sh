@@ -66,22 +66,9 @@ export CLASSPATH' >> ${profile_file}
 installgogo(){
 # 判断是否安装gogo
 	[[ -e ${gogo_file} ]] && echo -e "\033[41;37m [错误] \033[0m 已经安装 GoGo，请检查 !" && exit 1
-# 判断是否安装java
-	#java_check=`java -version`
-	if [[ ! -e ${java_directory} ]]; then
-		echo -e "\033[42;37m [信息] \033[0m 没有检测到安装 JAVA，开始安装..."
-		installjava
-	fi
-	chmod +x /etc/rc.local
-	mkdir ${gogo_directory}
-	cd ${gogo_directory}
-	wget -N -O gogo-server.jar --no-check-certificate "https://gogohome.herokuapp.com/getLatestGoGoServer"
-	#判断gogo是否下载成功
-	if [[ ! -e ${gogo_file} ]]; then
-		echo -e "\033[41;37m [错误] \033[0m 下载GoGo失败，请检查 !" && exit 1
-	else
-		startgogo
-	fi
+	echo -e "\033[41;37m [错误] \033[0m 上游项目 GoGo 已停止维护，服务端下载地址 gogohome.herokuapp.com 已失效，无法自动安装 !"
+	echo -e "\033[32m [注意] \033[0m 本脚本仍可用于管理已存在的旧版 GoGo（启动/停止/卸载），建议迁移到仓库内的 brook / goflyway 等替代方案。"
+	exit 1
 }
 setgogo(){
 #设置端口

@@ -55,22 +55,31 @@ iptables_add(){
 	iptables -I INPUT -m state --state NEW -m udp -p udp --dport ${httpport} -j ACCEPT
 }
 iptables_del(){
-	iptables -D INPUT -m state --state NEW -m tcp -p tcp --dport ${port} -j ACCEPT
-	iptables -D INPUT -m state --state NEW -m udp -p udp --dport ${port} -j ACCEPT
+	iptables -D INPUT -m state --state NEW -m tcp -p tcp --dport ${httpport} -j ACCEPT
+	iptables -D INPUT -m state --state NEW -m udp -p udp --dport ${httpport} -j ACCEPT
 }
 starthttp(){
-	PID=`ps -ef | grep SimpleHTTPServer | grep -v grep | awk '{print $2}'`
-	[[ ! -z $PID ]] && echo -e "\033[41;37m [错误] \033[0m SimpleHTTPServer 正着运行，请检查 !" && exit 1
+	PID=`ps -ef | grep -E "http\.server|SimpleHTTPServer" | grep -v grep | awk '{print $2}'`
+	[[ ! -z $PID ]] && echo -e "\033[41;37m [错误] \033[0m HTTP Server 正在运行，请检查 !" && exit 1
 	sethttp
 	iptables_add
 	cd ${httpfile}
-	nohup python -m SimpleHTTPServer $httpport >> httpserver.log 2>&1 &
-	sleep 2s
-	PID=`ps -ef | grep SimpleHTTPServer | grep -v grep | awk '{print $2}'`
-	if [[ -z $PID ]]; then
-		echo -e "\033[41;37m [错误] \033[0m SimpleHTTPServer 启动失败 !" && exit 1
+	if command -v python3 >/dev/null 2>&1; then
+		nohup python3 -m http.server "${httpport}" --bind 0.0.0.0 >> httpserver.log 2>&1 &
+	elif command -v python >/dev/null 2>&1; then
+		nohup python -m SimpleHTTPServer "${httpport}" >> httpserver.log 2>&1 &
 	else
-		ip=`curl -m 10 -s http://members.3322.org/dyndns/getip`
+		echo -e "\033[41;37m [错误] \033[0m 未找到 python3 / python，请先安装 Python !" && exit 1
+	fi
+	echo "${httpport}" > /tmp/pythonhttp.port
+	sleep 2s
+	PID=`ps -ef | grep -E "http\.server|SimpleHTTPServer" | grep -v grep | awk '{print $2}'`
+	if [[ -z $PID ]]; then
+		echo -e "\033[41;37m [错误] \033[0m HTTP Server 启动失败 !" && exit 1
+	else
+		ip=`curl -m 10 -s https://ipinfo.io/ip`
+		[[ -z "$ip" ]] && ip=`curl -m 10 -s https://api.ip.sb/ip`
+		[[ -z "$ip" ]] && ip=`curl -m 10 -s http://members.3322.org/dyndns/getip`
 		[[ -z "$ip" ]] && ip="VPS_IP"
 		echo
 		echo "HTTP服务 已启动 !"
@@ -79,15 +88,20 @@ starthttp(){
 	fi
 }
 stophttp(){
-	PID=`ps -ef | grep SimpleHTTPServer | grep -v grep | awk '{print $2}'`
-	[[ -z $PID ]] && echo -e "\033[41;37m [错误] \033[0m 没有发现 SimpleHTTPServer 进程运行，请检查 !" && exit 1
-	port=`netstat -lntp | grep ${PID} | awk '{print $4}' | awk -F ":" '{print $2}'`
-	iptables_del
+	PID=`ps -ef | grep -E "http\.server|SimpleHTTPServer" | grep -v grep | awk '{print $2}'`
+	[[ -z $PID ]] && echo -e "\033[41;37m [错误] \033[0m 没有发现 HTTP Server 进程运行，请检查 !" && exit 1
+	httpport=$(cat /tmp/pythonhttp.port 2>/dev/null)
+	if [[ -z "${httpport}" ]]; then
+		httpport=$(ps -p ${PID} -o args= 2>/dev/null | sed -n 's/.*http\.server[[:space:]]\{1,\}\([0-9]\{1,\}\).*/\1/p;s/.*SimpleHTTPServer[[:space:]]\{1,\}\([0-9]\{1,\}\).*/\1/p' | head -n 1)
+	fi
+	[[ -z "${httpport}" ]] && httpport=$(ss -lntp 2>/dev/null | grep "pid=${PID}" | awk '{print $4}' | awk -F ":" '{print $NF}')
+	[[ ! -z "${httpport}" ]] && iptables_del
 	kill -9 ${PID}
+	rm -f /tmp/pythonhttp.port
 	sleep 2s
-	PID=`ps -ef | grep SimpleHTTPServer | grep -v grep | awk '{print $2}'`
+	PID=`ps -ef | grep -E "http\.server|SimpleHTTPServer" | grep -v grep | awk '{print $2}'`
 	if [[ ! -z $PID ]]; then
-		echo -e "\033[41;37m [错误] \033[0m SimpleHTTPServer 停止失败 !" && exit 1
+		echo -e "\033[41;37m [错误] \033[0m HTTP Server 停止失败 !" && exit 1
 	else
 		echo
 		echo "HTTP服务 已停止 !"

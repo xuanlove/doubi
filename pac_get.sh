@@ -861,10 +861,15 @@ function FindProxyForURL(url, host) {
 }
 prefix_suffix
 urlsafe_base64_d(){
-	date=$(echo -n "$1"|sed 's/-/+/g;s/_/\//g'|base64 -d)
+	local b64="$1"
+	while (( ${#b64} % 4 != 0 )); do b64="${b64}="; done
+	date=$(echo -n "${b64}"|sed 's/-/+/g;s/_/\//g'|base64 -d 2>/dev/null)
 	echo -e "${date}"
 }
-PAC_TEXT=$(curl -m 10 -s "${PAC_URL}")
+PAC_TEXT=$(curl -m 10 -fs "${PAC_URL}")
+if [[ -z "${PAC_TEXT}" ]]; then
+	echo -e "${Error} 获取 gfwlist 失败，请检查网络 !" && exit 1
+fi
 PAC_BASE64=$(urlsafe_base64_d "${PAC_TEXT}"|grep -v "!"|sed '1d;s/\\/\\\\/g;/^\s*$/d;s/^/	"&/g;s/$/&",/g;$s/.$//')
 PAC_NUM=$(echo "${PAC_BASE64}"|wc -l)
 echo "${PAC_TAME}${PAC_prefix}${PAC_BASE64}${PAC_suffix}" > "${Output_URL}"

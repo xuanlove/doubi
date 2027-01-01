@@ -38,7 +38,9 @@ do_start(){
 		echo -e "${Info_font_prefix}[信息]${Font_suffix} $NAME (PID ${PID}) 正在运行..." && exit 0
 	else
 		ulimit -n 51200
-		nohup python "$BIN" > /tmp/serverstatus_client.log 2>&1 &
+		PYTHON_BIN=$(command -v python3 || command -v python3.6 || command -v python)
+		[[ -z "${PYTHON_BIN}" ]] && echo -e "${Error_font_prefix}[错误]${Font_suffix} 未找到 python3 !" && exit 1
+		nohup "${PYTHON_BIN}" "$BIN" > /tmp/serverstatus_client.log 2>&1 &
 		sleep 2s
 		check_running
 		if [[ $? -eq 0 ]]; then

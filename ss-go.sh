@@ -69,9 +69,14 @@ check_pid(){
 	PID=$(ps -ef| grep "./shadowsocks-go "| grep -v "grep" | grep -v "init.d" |grep -v "service" |awk '{print $2}')
 }
 check_new_ver(){
-	new_ver=$(wget -qO- https://api.github.com/repos/shadowsocks/go-shadowsocks2/releases| grep "tag_name"| head -n 1| awk -F ":" '{print $2}'| sed 's/\"//g;s/,//g;s/ //g')
-	[[ -z ${new_ver} ]] && echo -e "${Error} Shadowsocks 最新版本获取失败！" && exit 1
-	echo -e "${Info} 检测到 Shadowsocks 最新版本为 [ ${new_ver} ]"
+	new_ver=$(wget -qO- -t1 -T3 https://api.github.com/repos/shadowsocks/go-shadowsocks2/releases | grep -m1 '"tag_name"' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')
+	if [[ -z ${new_ver} ]]; then
+		# 该项目仅保留 pre-release 资源，API 限流/不可用时回退到最后发布版本
+		new_ver="v0.1.5"
+		echo -e "${Info} 无法获取 Shadowsocks 最新版本号，使用已知最新版本 [ ${new_ver} ]"
+	else
+		echo -e "${Info} 检测到 Shadowsocks 最新版本为 [ ${new_ver} ]"
+	fi
 }
 check_ver_comparison(){
 	now_ver=$(cat ${Now_ver_File})
@@ -104,7 +109,7 @@ Download(){
 	else
 		echo -e "${Error} Shadowsocks-Go版目前不支持 非64位 构架的服务器安装，请更换系统 !" && rm -rf "${FOLDER}" && exit 1
 	fi
-	[[ ! -e "shadowsocks2-linux.gz" ]] && echo -e "${Error} Shadowsocks 压缩包下载失败 !" && rm -rf "${FOLDER}" && exit 1
+	[[ ! -s "shadowsocks2-linux.gz" ]] && echo -e "${Error} Shadowsocks 压缩包下载失败 !" && rm -rf "${FOLDER}" && exit 1
 	gzip -d "shadowsocks2-linux.gz"
 	[[ ! -e "shadowsocks2-linux" ]] && echo -e "${Error} Shadowsocks 压缩包解压失败 !" && rm -rf "${FOLDER}" && exit 1
 	mv "shadowsocks2-linux" "shadowsocks-go"
@@ -114,7 +119,7 @@ Download(){
 }
 Service(){
 	if [[ ${release} = "centos" ]]; then
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/ss_go_centos" -O /etc/init.d/ss-go; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/ss_go_centos" -O /etc/init.d/ss-go; then
 			echo -e "${Error} Shadowsocks 服务管理脚本下载失败 !"
 			rm -rf "${FOLDER}"
 			exit 1
@@ -123,7 +128,7 @@ Service(){
 		chkconfig --add ss-go
 		chkconfig ss-go on
 	else
-		if ! wget --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/service/ss_go_debian" -O /etc/init.d/ss-go; then
+		if ! wget --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/service/ss_go_debian" -O /etc/init.d/ss-go; then
 			echo -e "${Error} Shadowsocks 服务管理脚本下载失败 !"
 			rm -rf "${FOLDER}"
 			exit 1
@@ -429,7 +434,7 @@ ss_link_qr(){
 		fi
 		SSbase64=$(urlsafe_base64 "${cipher_1}:${password}@${ipv4}:${port}")
 		SSurl="ss://${SSbase64}"
-		SSQRcode="http://doub.pw/qr/qr.php?text=${SSurl}"
+		SSQRcode="https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${SSurl}"
 		ss_link_ipv4=" 链接  [ipv4] : ${Red_font_prefix}${SSurl}${Font_color_suffix} \n 二维码[ipv4] : ${Red_font_prefix}${SSQRcode}${Font_color_suffix}"
 	fi
 	if [[ "${ipv6}" != "IPv6_Error" ]]; then
@@ -440,7 +445,7 @@ ss_link_qr(){
 		fi
 		SSbase64=$(urlsafe_base64 "${cipher_1}:${password}@${ipv6}:${port}")
 		SSurl="ss://${SSbase64}"
-		SSQRcode="http://doub.pw/qr/qr.php?text=${SSurl}"
+		SSQRcode="https://api.qrserver.com/v1/create-qr-code/?size=300x300&data=${SSurl}"
 		ss_link_ipv6=" 链接  [ipv6] : ${Red_font_prefix}${SSurl}${Font_color_suffix} \n 二维码[ipv6] : ${Red_font_prefix}${SSQRcode}${Font_color_suffix}"
 	fi
 }
@@ -508,7 +513,7 @@ View_user_connection_info(){
 	if [[ "${connection_info}" == "1" ]]; then
 		View_user_connection_info_1
 	elif [[ "${connection_info}" == "2" ]]; then
-		echo -e "${Tip} 检测IP归属地(ipip.net)，如果IP较多，可能时间会比较长..."
+		echo -e "${Tip} 检测IP归属地(ipinfo.io)，如果IP较多，可能时间会比较长..."
 		View_user_connection_info_1 "IP_address"
 	else
 		echo -e "${Error} 请输入正确的数字(1-2)" && exit 1
@@ -519,7 +524,7 @@ get_IP_address(){
 		for((integer_1 = ${user_IP_total}; integer_1 >= 1; integer_1--))
 		do
 			IP=$(echo "${user_IP}" |sed -n "$integer_1"p)
-			IP_address=$(wget -qO- -t1 -T2 http://freeapi.ipip.net/${IP}|sed 's/\"//g;s/,//g;s/\[//g;s/\]//g')
+			IP_address=$(wget -qO- -t1 -T2 "https://ipinfo.io/${IP}/json" | awk -F'"' '/"country":/{c=$4} /"region":/{r=$4} /"city":/{ci=$4} END{print c" "r" "ci}' | sed 's/  */ /g;s/^ //;s/ $//')
 			echo -e "${Green_font_prefix}${IP}${Font_color_suffix} (${IP_address})"
 			sleep 1s
 		done
@@ -607,8 +612,8 @@ Del_iptables(){
 }
 Save_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
-		service ip6tables save
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+		service ip6tables save >/dev/null 2>&1 || ip6tables-save > /etc/sysconfig/ip6tables 2>/dev/null || true
 	else
 		iptables-save > /etc/iptables.up.rules
 		ip6tables-save > /etc/ip6tables.up.rules
@@ -616,25 +621,27 @@ Save_iptables(){
 }
 Set_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
-		service ip6tables save
-		chkconfig --level 2345 iptables on
-		chkconfig --level 2345 ip6tables on
+		service iptables save >/dev/null 2>&1 || iptables-save > /etc/sysconfig/iptables 2>/dev/null || true
+		service ip6tables save >/dev/null 2>&1 || ip6tables-save > /etc/sysconfig/ip6tables 2>/dev/null || true
+		chkconfig --level 2345 iptables on >/dev/null 2>&1 || true
+		chkconfig --level 2345 ip6tables on >/dev/null 2>&1 || true
 	else
 		iptables-save > /etc/iptables.up.rules
 		ip6tables-save > /etc/ip6tables.up.rules
-		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules\n/sbin/ip6tables-restore < /etc/ip6tables.up.rules' > /etc/network/if-pre-up.d/iptables
-		chmod +x /etc/network/if-pre-up.d/iptables
+		if [[ -d /etc/network/if-pre-up.d ]]; then
+			echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules\n/sbin/ip6tables-restore < /etc/ip6tables.up.rules' > /etc/network/if-pre-up.d/iptables
+			chmod +x /etc/network/if-pre-up.d/iptables
+		fi
 	fi
 }
 Update_Shell(){
-	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ss-go.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
+	sh_new_ver=$(wget --no-check-certificate -qO- -t1 -T3 "https://raw.githubusercontent.com/xuanlove/doubi/master/ss-go.sh"|grep 'sh_ver="'|awk -F "=" '{print $NF}'|sed 's/\"//g'|head -1) && sh_new_type="github"
 	[[ -z ${sh_new_ver} ]] && echo -e "${Error} 无法链接到 Github !" && exit 0
 	if [[ -e "/etc/init.d/ss-go" ]]; then
 		rm -rf /etc/init.d/ss-go
 		Service
 	fi
-	wget -N --no-check-certificate "https://raw.githubusercontent.com/ToyoDAdoubi/doubi/master/ss-go.sh" && chmod +x ss-go.sh
+	wget -N --no-check-certificate "https://raw.githubusercontent.com/xuanlove/doubi/master/ss-go.sh" && chmod +x ss-go.sh
 	echo -e "脚本已更新为最新版本[ ${sh_new_ver} ] !(注意：因为更新方式为直接覆盖当前运行的脚本，所以可能下面会提示一些报错，无视即可)" && exit 0
 }
 check_sys

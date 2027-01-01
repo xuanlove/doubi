@@ -42,20 +42,27 @@ check_sys(){
 # 设置 防火墙规则
 Save_iptables(){
 	if [[ ${release} == "centos" ]]; then
-		service iptables save
+		if ! service iptables save >/dev/null 2>&1; then
+			iptables-save > /etc/iptables.up.rules
+			[[ -d /etc/sysconfig ]] && iptables-save > /etc/sysconfig/iptables
+		fi
 	else
 		iptables-save > /etc/iptables.up.rules
+		if [[ -d /etc/network/if-pre-up.d ]]; then
+			echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
+			chmod +x /etc/network/if-pre-up.d/iptables
+		fi
 	fi
 }
 Set_iptables(){
-	if [[ ${release} == "centos" ]]; then
-		service iptables save
-		chkconfig --level 2345 iptables on
-	else
-		iptables-save > /etc/iptables.up.rules
-		echo -e '#!/bin/bash\n/sbin/iptables-restore < /etc/iptables.up.rules' > /etc/network/if-pre-up.d/iptables
-		chmod +x /etc/network/if-pre-up.d/iptables
-	fi
+	Save_iptables
+}
+Parse_HaProxy_port(){
+	HaProxy_port=$(awk '/^[[:space:]]*bind[[:space:]]+\*/{print $2; exit}' "${HaProxy_cfg_file}" 2>/dev/null | sed 's/.*://')
+	HaProxy_port_1=$(echo "${HaProxy_port}" | grep "-")
+}
+Parse_HaProxy_ip(){
+	HaProxy_ip=$(awk '/^[[:space:]]*server[[:space:]]+server1[[:space:]]/{print $3; exit}' "${HaProxy_cfg_file}" 2>/dev/null)
 }
 # 安装HaProxy
 installHaProxy(){
@@ -68,24 +75,20 @@ installHaProxy(){
 	else
 		apt-get update && apt-get install -y vim haproxy
 	fi
-	chmod +x /etc/rc.local
 	HaProxy_exist=`haproxy -v`
 	if [[ ${HaProxy_exist} = "" ]]; then
 		echo -e "\033[41;37m [错误] \033[0m 安装HaProxy失败，请检查 !" && exit 1
 	else
 		Set_iptables
-		if [[ ${release}  == "centos" ]]; then
-			cat /etc/redhat-release |grep 7\..*|grep -i centos>/dev/null
-			if [[ $? = 0 ]]; then
-				systemctl enable haproxy.service
-			else
-				chmod +x /etc/init.d/haproxy
+		if command -v systemctl >/dev/null 2>&1; then
+			systemctl enable haproxy.service >/dev/null 2>&1
+		elif [[ -e /etc/init.d/haproxy ]]; then
+			if [[ ${release} == "centos" ]]; then
 				chkconfig --add haproxy
 				chkconfig haproxy on
+			else
+				update-rc.d -f haproxy defaults
 			fi
-		else
-			chmod +x /etc/init.d/haproxy
-			update-rc.d -f haproxy defaults
 		fi
 		setHaProxy
 	fi
@@ -105,13 +108,14 @@ setHaProxy(){
 	echo "——————————————————————————————"
 	echo
 	read -e -p "请按任意键继续，如有配置错误请使用 Ctrl+C 退出。" var
-	HaProxy_port_1=`cat ${HaProxy_cfg_file} | sed -n "12p" | cut -c 12-23 | grep "-"`
-	HaProxy_port=`cat ${HaProxy_cfg_file} | sed -n "12p" | cut -c 12-23`
-	if [[ ${HaProxy_port_1} = "" ]]; then
-		iptables -D INPUT -p tcp --dport ${HaProxy_port} -j ACCEPT
-	else
-		HaProxy_port_1=`echo ${HaProxy_port_1} | sed 's/-/:/g'`
-		iptables -D INPUT -p tcp --dport ${HaProxy_port_1} -j ACCEPT
+	Parse_HaProxy_port
+	if [[ ! -z "${HaProxy_port}" ]]; then
+		if [[ ${HaProxy_port_1} = "" ]]; then
+			iptables -D INPUT -p tcp --dport ${HaProxy_port} -j ACCEPT 2>/dev/null
+		else
+			HaProxy_port_1=`echo ${HaProxy_port_1} | sed 's/-/:/g'`
+			iptables -D INPUT -p tcp --dport ${HaProxy_port_1} -j ACCEPT 2>/dev/null
+		fi
 	fi
 	cat > ${HaProxy_cfg_file}<<-EOF
 global
@@ -136,8 +140,8 @@ EOF
 # 查看HaProxy列表
 viewHaProxy(){
 	check_HaProxy
-	HaProxy_port=`cat ${HaProxy_cfg_file} | sed -n "12p" | cut -c 12-23`
-	HaProxy_ip=`cat ${HaProxy_cfg_file} | sed -n "16p" | awk '{print $3}'`
+	Parse_HaProxy_port
+	Parse_HaProxy_ip
 	ip=`wget -qO- -t1 -T2 ipinfo.io/ip`
 	[[ -z $ip ]] && ip="VPS_IP"
 	echo
@@ -157,21 +161,17 @@ startHaProxy(){
 	check_HaProxy
 	PID=`ps -ef | grep "haproxy" | grep -v grep | grep -v "haproxy.sh" | awk '{print $2}'`
 	[[ ! -z $PID ]] && echo -e "\033[41;37m [错误] \033[0m 发现 HaProxy 正在运行，请检查 !" && exit 1
-	if [[ ${release}  == "centos" ]]; then
-		cat /etc/redhat-release |grep 7\..*|grep -i centos>/dev/null
-		if [[ $? = 0 ]]; then
-			systemctl start haproxy.service
-		else
-			/etc/init.d/haproxy start
-		fi
-	else
+	if command -v systemctl >/dev/null 2>&1 && systemctl start haproxy.service >/dev/null 2>&1; then
+		:
+	elif [[ -e /etc/init.d/haproxy ]]; then
 		/etc/init.d/haproxy start
+	else
+		haproxy -f "${HaProxy_cfg_file}" -D
 	fi
 	sleep 2s
 	PID=`ps -ef | grep "haproxy" | grep -v grep | grep -v "haproxy.sh" | awk '{print $2}'`
 	[[ -z $PID ]] && echo -e "\033[41;37m [错误] \033[0m HaProxy 启动失败 !" && exit 1
-	HaProxy_port_1=`cat ${HaProxy_cfg_file} | sed -n "12p" | cut -c 12-23 | grep "-"`
-	HaProxy_port=`cat ${HaProxy_cfg_file} | sed -n "12p" | cut -c 12-23`
+	Parse_HaProxy_port
 	if [[ ${HaProxy_port_1} = "" ]]; then
 		iptables -I INPUT -p tcp --dport ${HaProxy_port} -j ACCEPT
 	else
@@ -188,18 +188,12 @@ stopHaProxy(){
 	check_HaProxy
 	PID=`ps -ef | grep "haproxy" | grep -v grep | grep -v "haproxy.sh" | awk '{print $2}'`
 	[[ -z $PID ]] && echo -e "\033[41;37m [错误] \033[0m 发现 HaProxy 没有运行，请检查 !" && exit 1
-	if [[ ${release}  == "centos" ]]; then
-		cat /etc/redhat-release |grep 7\..*|grep -i centos>/dev/null
-		if [[ $? = 0 ]]; then
-			systemctl stop haproxy.service
-		else
-			/etc/init.d/haproxy stop
-		fi
-	else
+	if command -v systemctl >/dev/null 2>&1 && systemctl stop haproxy.service >/dev/null 2>&1; then
+		:
+	elif [[ -e /etc/init.d/haproxy ]]; then
 		/etc/init.d/haproxy stop
 	fi
-	HaProxy_port_1=`cat ${HaProxy_cfg_file} | sed -n "12p" | cut -c 12-23 | grep "-"`
-	HaProxy_port=`cat ${HaProxy_cfg_file} | sed -n "12p" | cut -c 12-23`
+	Parse_HaProxy_port
 	if [[ ${HaProxy_port_1} = "" ]]; then
 		iptables -D INPUT -p tcp --dport ${HaProxy_port} -j ACCEPT
 	else

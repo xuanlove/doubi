@@ -16,13 +16,36 @@ Libsodiumr_ver_backup="1.0.15"
 Green_font_prefix="\033[32m" && Red_font_prefix="\033[31m" && Green_background_prefix="\033[42;37m" && Red_background_prefix="\033[41;37m" && Font_color_suffix="\033[0m"
 Info="${Green_font_prefix}[信息]${Font_color_suffix}" && Error="${Red_font_prefix}[错误]${Font_color_suffix}" && Tip="${Green_font_prefix}[注意]${Font_color_suffix}"
 
+check_sys(){
+	if [[ -f /etc/redhat-release ]]; then
+		release="centos"
+	elif cat /etc/issue 2>/dev/null | grep -q -E -i "debian"; then
+		release="debian"
+	elif cat /etc/issue 2>/dev/null | grep -q -E -i "ubuntu"; then
+		release="ubuntu"
+	elif cat /proc/version 2>/dev/null | grep -q -E -i "debian"; then
+		release="debian"
+	elif cat /proc/version 2>/dev/null | grep -q -E -i "ubuntu"; then
+		release="ubuntu"
+	elif cat /proc/version 2>/dev/null | grep -q -E -i "centos|red hat|redhat"; then
+		release="centos"
+	else
+		release="linux"
+	fi
+}
 Check_Libsodium_ver(){
 	echo -e "${Info} 开始获取 libsodium 最新版本..."
-	Libsodiumr_ver=$(wget -qO- "https://github.com/jedisct1/libsodium/tags"|grep "/jedisct1/libsodium/releases/tag/"|head -1|sed -r 's/.*tag\/(.+)\">.*/\1/')
+	Libsodiumr_ver=$(wget -qO- -t1 -T3 "https://api.github.com/repos/jedisct1/libsodium/releases/latest" | grep -m1 '"tag_name"' | sed -E 's/.*"tag_name": *"([^"]+)".*/\1/')
+	if [[ -z ${Libsodiumr_ver} ]]; then
+		Libsodiumr_ver=$(wget -qO- -t1 -T3 "https://github.com/jedisct1/libsodium/tags"|grep -oE '/jedisct1/libsodium/releases/tag/[^"]+'|head -1|sed 's#.*/tag/##')
+	fi
+	Libsodiumr_ver=${Libsodiumr_ver%-RELEASE}
+	Libsodiumr_ver=${Libsodiumr_ver%-FINAL}
 	[[ -z ${Libsodiumr_ver} ]] && Libsodiumr_ver=${Libsodiumr_ver_backup}
 	echo -e "${Info} libsodium 最新版本为 ${Green_font_prefix}[${Libsodiumr_ver}]${Font_color_suffix} !"
 }
 Install_Libsodium(){
+	check_sys
 	if [[ -e ${Libsodiumr_file} ]]; then
 		echo -e "${Error} libsodium 已安装 , 是否覆盖安装(或者更新)？[y/N]"
 		read -e -p "(默认: n):" yn

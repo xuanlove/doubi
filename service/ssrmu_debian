@@ -31,8 +31,15 @@ do_start(){
 	echo -e "${Info_font_prefix}[信息]${Font_suffix} $NAME (PID ${PID}) 正在运行..." && exit 0
 	else
 		cd ${FOLDER}
-		#python_ver=$(ls /usr/bin|grep -e "^python[23]\.[1-9]\+$"|tail -1)
-		python_ver="python"
+		python_ver=""
+		for py in python2 python2.7 python; do
+			command -v "${py}" >/dev/null 2>&1 || continue
+			if [[ "$("${py}" -c 'import sys;print(sys.version_info[0])' 2>/dev/null)" == "2" ]]; then
+				python_ver="${py}"
+				break
+			fi
+		done
+		[[ -z "${python_ver}" ]] && python_ver="python"
 		ulimit -n 512000
 		nohup "${python_ver}" "$BIN" a >> ssserver.log 2>&1 &
 		sleep 2s
